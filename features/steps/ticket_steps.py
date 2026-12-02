@@ -465,6 +465,29 @@ def step_nested_git_repo_in_subdir(context, subdir):
     )
 
 
+TICKET_CONFIG_RELATIVE_PATH = Path('.config') / 'ticket' / 'ticket_config.json'
+SHARED_STORE_FLAG = 'use_this_repo_tickets_for_all_subdirectories'
+
+
+def write_ticket_config(context, directory, text):
+    """Write the shared-store config of `directory` (relative to the test root; `.` = the root)."""
+    config_path = Path(context.test_dir) / directory / TICKET_CONFIG_RELATIVE_PATH
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(text)
+
+
+@given(r'a ticket config in "(?P<directory>[^"]+)" sets the shared-store flag to (?P<flag>true|false)')
+def step_ticket_config_flag(context, directory, flag):
+    """Write a config holding just the shared-store flag."""
+    write_ticket_config(context, directory, json.dumps({SHARED_STORE_FLAG: flag == 'true'}))
+
+
+@given(r'a ticket config in "(?P<directory>[^"]+)" with content')
+def step_ticket_config_with_content(context, directory):
+    """Write a config with the docstring verbatim, e.g. to make it invalid JSON."""
+    write_ticket_config(context, directory, context.text)
+
+
 @given(r'I am in subdirectory "(?P<subdir>[^"]+)"')
 def step_in_subdirectory(context, subdir):
     """Change to a subdirectory (creating it if needed)."""
@@ -921,6 +944,15 @@ def step_tickets_dir_exists_in_named_subdir(context, subdir):
     subdir_path = Path(context.test_dir) / subdir
     tickets_dir = subdir_path / '_tickets'
     assert tickets_dir.exists(), f"_tickets directory does not exist in {subdir_path}"
+
+
+@then(r'the created ticket should live in the tickets directory of "(?P<directory>[^"]+)"')
+def step_created_ticket_in_tickets_dir_of(context, directory):
+    """Assert the last created ticket's file sits at the top of `<directory>/_tickets` (`.` = test root)."""
+    ticket_path = find_ticket_file(context, context.last_created_id)
+    expected_dir = (Path(context.test_dir) / directory / '_tickets').resolve()
+    assert ticket_path.resolve().parent == expected_dir, \
+        f"Ticket at {ticket_path}, expected it in {expected_dir}"
 
 
 @then(r'the created ticket should contain "(?P<text>[^"]+)"')

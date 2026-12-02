@@ -16,7 +16,7 @@ const NOW = "2026-07-30T10:03:41Z";
 const ID = "nid_aaaaaaaaaaaaaaaaaaaaaaaaa_e";
 
 /** Facts a plain `tk create` produces: generated id, one clock reading, no parent/assignee. */
-const BARE_FACTS: NewTicketFacts = { id: ID, now: NOW, parentId: "", assignee: "" };
+const BARE_FACTS: NewTicketFacts = { id: ID, now: NOW, parentId: "", assignee: "", createdFromDir: "" };
 
 function documentText(args: readonly string[], facts: NewTicketFacts = BARE_FACTS): string {
     return NewTicketDocument.of(CreateOptionsParser.parse(args), facts).text();
@@ -91,7 +91,8 @@ describe("NewTicketDocument", () => {
         );
     });
 
-    // Golden bytes captured from bash `./ticket create 'Full Ticket "quoted"' -d ... --tags 'a,b , c'`.
+    // Golden bytes captured from bash `./ticket create 'Full Ticket "quoted"' -d ... --tags 'a,b , c'`,
+    // plus `created_from_dir`, this CLI's own addition after bash's optional lines.
     it("writes every optional field and section in bash's order", () => {
         const args = [
             'Full Ticket "quoted"',
@@ -110,7 +111,13 @@ describe("NewTicketDocument", () => {
             "--tags",
             "a,b , c",
         ];
-        const facts: NewTicketFacts = { id: ID, now: NOW, parentId: "nid_parent_e", assignee: "Jane Doe" };
+        const facts: NewTicketFacts = {
+            id: ID,
+            now: NOW,
+            parentId: "nid_parent_e",
+            assignee: "Jane Doe",
+            createdFromDir: "src/components",
+        };
         assert.equal(
             documentText(args, facts),
             [
@@ -127,6 +134,7 @@ describe("NewTicketDocument", () => {
                 "assignee: Jane Doe",
                 "external-ref: JIRA-9",
                 "parent: nid_parent_e",
+                "created_from_dir: src/components",
                 "tags: [a, b ,  c]",
                 "---",
                 "",
@@ -193,11 +201,14 @@ const PARENT_FILE = [
  */
 class CreateRun {
     readonly ticketsDir: string;
-    private readonly root: string;
+    readonly root: string;
+    /** Where the command believes it runs; the store root unless a test moves it. */
+    workingDirectory: string;
 
     constructor() {
         this.root = mkdtempSync(join(tmpdir(), "ticket-create-test-"));
         this.ticketsDir = join(this.root, "_tickets");
+        this.workingDirectory = this.root;
         new TicketStore(this.ticketsDir).ensureDir();
     }
 
@@ -217,6 +228,8 @@ class CreateRun {
             new FixedClock(NOW),
             () => ID,
             () => CONFIGURED_ASSIGNEE,
+            undefined,
+            () => this.workingDirectory,
         );
         const written: string[] = [];
         const originalWrite = process.stdout.write.bind(process.stdout);
@@ -269,6 +282,13 @@ describe("CreateCommand", () => {
     it("lets an explicit -a override the configured user name", () => {
         created.run(["Bee", "-a", "Someone Else"]);
         assert.equal(created.fileText("bee.md").includes("assignee: Someone Else"), true);
+    });
+
+    it("records the working directory relative to the store root as created_from_dir", () => {
+        created.workingDirectory = join(created.root, "src", "components");
+        mkdirSync(created.workingDirectory, { recursive: true });
+        created.run(["Bee"]);
+        assert.equal(created.fileText("bee.md").includes("created_from_dir: src/components\n"), true);
     });
 
     // A PARTIAL `--parent` must be stored expanded, so the link does not depend on which

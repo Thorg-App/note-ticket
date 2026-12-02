@@ -10,7 +10,8 @@ const NO_ASSIGNEE = "";
 /**
  * What a command needs from the ambient process, beyond its arguments and the tickets
  * directory: the invoked program name (usage text), the clock, the two sources of freshly
- * generated content `create` uses, and the standard streams (`add-note`, `edit`).
+ * generated content `create` uses, the standard streams (`add-note`, `edit`), and the working
+ * directory (`create`'s `created_from_dir`).
  *
  * WHY this exists rather than each command reaching for the globals: all of them are
  * non-deterministic or environment-dependent, which is exactly what a unit test asserting
@@ -24,6 +25,8 @@ export class CommandEnvironment {
         readonly newTicketId: () => string = () => TicketId.generate(),
         readonly defaultAssignee: () => string = () => Git.configuredUserName() ?? NO_ASSIGNEE,
         readonly terminal: Terminal = new ProcessTerminal(),
+        /** WHY a function: `help` must not fail in a deleted directory, and only `create` asks. */
+        readonly workingDirectory: () => string = () => process.cwd(),
     ) {}
 
     static forProcess(): CommandEnvironment {

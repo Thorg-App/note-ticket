@@ -15,11 +15,12 @@ import {
     statSync,
     writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { FileSystemError } from "./file-system-error.js";
 import { Git } from "./git.js";
 import { Ticket } from "./ticket.js";
+import { TicketConfig } from "./ticket-config.js";
 import { MissingFrontmatterBlockError, MissingTicketIdError } from "./ticket-file-error.js";
 
 const TICKETS_DIR_NAME = "_tickets";
@@ -34,21 +35,29 @@ export type TicketsDirResolution =
     | { readonly kind: "no-git-repo" };
 
 /**
- * Resolves the tickets directory: always `<git-repo-root>/_tickets`, so commands work
- * from any subdirectory.
+ * Resolves the tickets directory, so commands work from any subdirectory:
  *
- * WHY-NOT an env override: one repo means one ticket store. A `TICKETS_DIR` variable
+ * 1. `<dir>/_tickets` for the TOPMOST ancestor `<dir>` (`cwd` included) whose shared-store
+ *    config sets the flag — see `TicketConfig`. No git repo is needed then: the config decides.
+ * 2. Otherwise `<git-repo-root>/_tickets`.
+ *
+ * WHY-NOT an env override: one tree means one ticket store. A `TICKETS_DIR` variable
  * existed and was removed — an exported override silently redirected every command in
  * that shell, including ones run against a DIFFERENT repo, and it bought nothing a
- * checkout of the intended repo does not.
+ * checkout of the intended repo does not. The shared-store config is not that: it is a
+ * file IN the tree, so it applies exactly to the directories below it and nowhere else.
  */
 export class TicketsDirectory {
+    /**
+     * @throws TicketConfigError / FileSystemError for a shared-store config that cannot be read
+     *   or understood — never silently skipped, see `TicketConfig`.
+     */
     static resolve(cwd: string = process.cwd()): TicketsDirResolution {
-        const repoRoot = Git.repoRoot(cwd);
-        if (repoRoot === undefined) {
+        const storeRoot = TicketConfig.sharedStoreRoot(cwd) ?? Git.repoRoot(cwd);
+        if (storeRoot === undefined) {
             return { kind: "no-git-repo" };
         }
-        return { kind: "resolved", path: join(repoRoot, TICKETS_DIR_NAME) };
+        return { kind: "resolved", path: join(storeRoot, TICKETS_DIR_NAME) };
     }
 }
 
@@ -82,6 +91,11 @@ interface TimestampedFile {
  */
 export class TicketStore {
     constructor(readonly ticketsDir: string) {}
+
+    /** The directory holding the tickets directory (for a resolved store: the shared-store config's directory or the git root). */
+    get storeRoot(): string {
+        return dirname(resolve(this.ticketsDir));
+    }
 
     exists(): boolean {
         return TicketStore.isDirectory(this.ticketsDir);

@@ -96,6 +96,8 @@ export class TicketField {
     static readonly CREATED_ISO = "created_iso";
     static readonly STATUS_UPDATED_ISO = "status_updated_iso";
     static readonly CLOSED_ISO = "closed_iso";
+    /** Where `create` was run from, relative to the directory holding `_tickets`. */
+    static readonly CREATED_FROM_DIR = "created_from_dir";
 }
 
 /** Key `query` appends after the frontmatter fields. */

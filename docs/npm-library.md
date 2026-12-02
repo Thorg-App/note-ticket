@@ -11,7 +11,7 @@ npm install note-ticket
 ```typescript
 import { FileTicketManager, TicketNotFoundError } from "note-ticket";
 
-// `<git-repo-root>/_tickets` from cwd.
+// The store the CLI would use from cwd: `<git-repo-root>/_tickets`, or the shared-store config's.
 const manager = FileTicketManager.forRepository();
 
 const ticket = manager.create({ title: "My ticket", tags: "backend,api" });
@@ -53,12 +53,16 @@ Lower-level pieces (`TicketStore`, `TicketsDirectory`, `IdResolver`, `TicketId`,
 ## Getting a manager
 
 ```typescript
-FileTicketManager.forRepository(cwd?, options?)   // <git-repo-root>/_tickets
+FileTicketManager.forRepository(cwd?, options?)   // the CLI's store for cwd
 FileTicketManager.forDirectory(ticketsDir, options?)  // an explicit directory
 ```
 
-`forRepository` throws a plain `Error` when `cwd` is not inside a git repository —
-`forDirectory` is the way to point the library somewhere else. Neither factory requires the directory to exist yet — `create` makes it.
+`forRepository` resolves the directory exactly as the CLI does: `<dir>/_tickets` for the topmost
+ancestor with a shared-store config (see [cli.md](cli.md#one-store-for-nested-repos-shared-store-config)),
+else `<git-repo-root>/_tickets`. It throws a plain `Error` when neither applies, and a
+`TicketConfigError` for a config it cannot understand — `forDirectory` is the way to point the
+library somewhere else. A `forRepository` manager's `create` records `cwd` as `created_from_dir`,
+as the CLI does; a `forDirectory` manager has no such directory and writes no `created_from_dir`. Neither factory requires the directory to exist yet — `create` makes it.
 `manager.ticketsDir` reports the directory in use.
 
 `options` is a `FileTicketManagerOptions`, and exists so a test can hold the non-deterministic
@@ -280,6 +284,7 @@ not text: render one line as `prefix + connector + <whatever you want to show>`.
 | `MissingTicketIdError` | A `.md` file parsed but has no `id`. | `path` |
 | `MissingFrontmatterBlockError` | A `.md` file has no readable frontmatter block (CRLF files land here, and the message says so). | `path` |
 | `FileSystemError` | The OS refused a read/write/list (EACCES, EROFS, ENOSPC, …). | `path`, `code` |
+| `TicketConfigError` | A shared-store config is not a JSON object or holds a non-boolean flag (`forRepository`, `TicketsDirectory.resolve`). | `configPath` |
 
 `MissingTicketIdError` and `MissingFrontmatterBlockError` share the abstract base
 `CorruptTicketFileError` — catch that to handle "this repo has a broken ticket file" as one case.
@@ -296,7 +301,7 @@ Reach for these when `TicketManager` is not enough:
 
 | Symbol | Use |
 |---|---|
-| `TicketsDirectory.resolve(env?, cwd?)` | The CLI's directory resolution as data: `{ kind: "resolved", path }` or `{ kind: "no-git-repo" }`. |
+| `TicketsDirectory.resolve(cwd?)` | The CLI's directory resolution as data: `{ kind: "resolved", path }` or `{ kind: "no-git-repo" }` (no shared-store config and no git repo). |
 | `TicketStore` | Discovery/load/save over one directory: `collectFiles`, `load`, `loadAll`, `loadRecent`, `save`, `appendTo`. `collectFiles` is the single source of truth for "what is a ticket file". |
 | `IdResolver` / `IdCandidate` / `IdResolution` | Id resolution as DATA (`resolved` / `not-found` / `ambiguous`) instead of thrown errors — useful for building your own message. |
 | `TicketId.generate()` | A fresh `nid_<25 chars of [a-z0-9]>_e`. |

@@ -126,3 +126,84 @@ Feature: Ticket Directory Resolution
     Then the command should succeed
     And the output should be valid JSON with an id field
     And tickets directory should exist in subdirectory "my-submodule"
+
+  # Shared-store config: `<dir>/.config/ticket/ticket_config.json` with
+  # "use_this_repo_tickets_for_all_subdirectories": true makes `<dir>/_tickets` the ONE store for
+  # every directory below it, across nested repos (submodules) and their worktrees.
+
+  Scenario: Shared-store config lets a nested repo list the outer tickets
+    Given a ticket exists with ID "outer-001" and title "Outer ticket"
+    And a ticket config in "." sets the shared-store flag to true
+    And a nested git repository exists in subdirectory "honk-router"
+    And I am in subdirectory "honk-router/src"
+    When I run "ticket ls"
+    Then the command should succeed
+    And the output should contain "outer-001"
+
+  Scenario: Shared-store config makes create in a nested repo write the outer store
+    Given a ticket config in "." sets the shared-store flag to true
+    And a nested git repository exists in subdirectory "honk-router"
+    And I am in subdirectory "honk-router/src"
+    When I run "ticket create 'Shared ticket'"
+    Then the command should succeed
+    And the created ticket should live in the tickets directory of "."
+
+  Scenario: Shared-store config reaches a worktree nested inside a submodule
+    Given a ticket config in "." sets the shared-store flag to true
+    And a nested git repository exists in subdirectory "honk-router"
+    And a nested git repository exists in subdirectory "honk-router/.worktree/feature"
+    And I am in subdirectory "honk-router/.worktree/feature/src"
+    When I run "ticket create 'Worktree ticket'"
+    Then the command should succeed
+    And the created ticket should live in the tickets directory of "."
+
+  Scenario: The topmost shared-store config wins
+    Given a ticket exists with ID "outer-001" and title "Outer ticket"
+    And a ticket config in "." sets the shared-store flag to true
+    And a nested git repository exists in subdirectory "inner-repo"
+    And a ticket config in "inner-repo" sets the shared-store flag to true
+    And a separate tickets directory exists at "inner-repo/_tickets" with ticket "inner-001" titled "Inner ticket"
+    And I am in subdirectory "inner-repo/src"
+    When I run "ticket ls"
+    Then the command should succeed
+    And the output should contain "outer-001"
+    And the output should not contain "inner-001"
+
+  Scenario: Shared-store flag false keeps the nested repo's own store
+    Given a ticket exists with ID "outer-001" and title "Outer ticket"
+    And a ticket config in "." sets the shared-store flag to false
+    And a nested git repository exists in subdirectory "inner-repo"
+    And I am in subdirectory "inner-repo/deep/path"
+    When I run "ticket ls"
+    Then the command should fail
+    And the output should contain "does not exist"
+
+  # A skipped broken config would silently scatter tickets back into each repo.
+  Scenario: Invalid JSON in a ticket config fails and names the config
+    Given a ticket exists with ID "outer-001" and title "Outer ticket"
+    And a ticket config in "." with content
+      """
+      {"use_this_repo_tickets_for_all_subdirectories": true,
+      """
+    When I run "ticket ls"
+    Then the command should fail
+    And stderr should contain ".config/ticket/ticket_config.json is not valid JSON"
+
+  Scenario: A non-boolean shared-store flag fails and names the config
+    Given a ticket exists with ID "outer-001" and title "Outer ticket"
+    And a ticket config in "." with content
+      """
+      {"use_this_repo_tickets_for_all_subdirectories": "yes"}
+      """
+    When I run "ticket ls"
+    Then the command should fail
+    And stderr should contain ".config/ticket/ticket_config.json has"
+
+  Scenario: Shared-store config works without a git repository
+    Given a ticket exists with ID "outer-001" and title "Outer ticket"
+    And the test root is not a git repository
+    And a ticket config in "." sets the shared-store flag to true
+    And I am in subdirectory "src"
+    When I run "ticket ls"
+    Then the command should succeed
+    And the output should contain "outer-001"

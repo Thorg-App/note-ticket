@@ -46,7 +46,11 @@ Commands:
   add-note <id> [text]     Append timestamped note (or pipe via stdin)
   query [jq-filter]        Output tickets as JSONL (includes full_path)
 
-Tickets live at <git-repo-root>/_tickets.
+Tickets live at <git-repo-root>/_tickets. To share ONE store across nested repos and
+their worktrees, put {"use_this_repo_tickets_for_all_subdirectories": true} in
+<dir>/.config/ticket/ticket_config.json: the topmost such <dir> at or above you wins, and its
+<dir>/_tickets is used (no git repo needed).
+create records created_from_dir: where it ran, relative to the directory holding _tickets.
 Tickets stored as markdown files in _tickets/ (filenames derived from title)
 IDs are stored in frontmatter at 'id' field;
 Tickets may be organized into nested subfolders (e.g. _tickets/backend/api/foo.md)

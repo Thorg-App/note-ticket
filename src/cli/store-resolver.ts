@@ -6,12 +6,16 @@ const NO_GIT_REPO_MESSAGE = "not inside a git repository";
 const NO_GIT_REPO_HINT = "Run inside a git repo";
 
 /**
- * Opens the tickets directory, mirroring bash `init_tickets_dir`: the directory must
+ * Opens the tickets directory (where it is: `TicketsDirectory`), mirroring bash
+ * `init_tickets_dir`: the directory must
  * already exist for every command except `create`, which is the only entry in bash's
  * `WRITE_COMMANDS` and therefore the only one allowed to bring it into being.
  */
 export class StoreResolver {
-    /** @throws CliError when there is no repo to read, or no tickets directory in it. */
+    /**
+     * @throws CliError when there is no repo to read, or no tickets directory in it.
+     * @throws TicketConfigError / FileSystemError for a broken shared-store config (`main.ts` renders both).
+     */
     static forReadCommand(): TicketStore {
         return StoreResolver.existingStore();
     }

@@ -67,6 +67,7 @@ const EXPORTED_VALUES = [
     "MissingFrontmatterBlockError",
     "MissingTicketIdError",
     "FileSystemError",
+    "TicketConfigError",
 ] as const;
 
 describe("package entry point", () => {

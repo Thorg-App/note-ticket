@@ -210,3 +210,27 @@ Feature: Ticket Creation
     When I run "ticket create 'ID format test'"
     Then the command should succeed
     And the output should match a ticket ID pattern
+
+  Scenario: created_from_dir is . when created at the repo root
+    When I run "ticket create 'At root'"
+    Then the command should succeed
+    And the created ticket should have field "created_from_dir" with value "."
+
+  Scenario: created_from_dir is the subdirectory create ran from
+    Given I am in subdirectory "src/components"
+    When I run "ticket create 'In components'"
+    Then the command should succeed
+    And the created ticket should have field "created_from_dir" with value "src/components"
+
+  Scenario: created_from_dir is relative to the shared-store config's directory
+    Given a ticket config in "." sets the shared-store flag to true
+    And a nested git repository exists in subdirectory "inner-repo"
+    And I am in subdirectory "inner-repo/src"
+    When I run "ticket create 'In nested repo'"
+    Then the command should succeed
+    And the created ticket should have field "created_from_dir" with value "inner-repo/src"
+
+  Scenario: Create prints created_from_dir in its JSON output
+    When I run "ticket create 'JSON from dir'"
+    Then the command should succeed
+    And the JSONL output should have field "created_from_dir"

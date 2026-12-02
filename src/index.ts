@@ -55,3 +55,4 @@ export {
     MissingTicketIdError,
 } from "./core/ticket-file-error.js";
 export { FileSystemError, type FileOperation } from "./core/file-system-error.js";
+export { TicketConfigError } from "./core/ticket-config.js";

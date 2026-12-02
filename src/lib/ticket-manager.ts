@@ -19,7 +19,8 @@ import type { Ticket, TicketStatus } from "../core/ticket.js";
 export type NewTicketInput = Partial<CreateOptions>;
 
 /**
- * Manages the tickets of one tickets directory (`<git-repo-root>/_tickets` by default).
+ * Manages the tickets of one tickets directory (by default the one the CLI resolves — see
+ * `FileTicketManager.forRepository`).
  *
  * Ids: every `id` parameter accepts a partial id with the CLI's resolution rules — an
  * exact match wins, otherwise the id must contain the text as a substring, and more than
@@ -29,6 +30,7 @@ export type NewTicketInput = Partial<CreateOptions>;
  * Corrupt files: any method that reads tickets throws core's `CorruptTicketFileError`
  * when a `.md` file under the tickets directory has no frontmatter block or no `id`.
  * OS-level failures (permissions, read-only checkout) surface as core's `FileSystemError`.
+ * A shared-store config that cannot be understood throws core's `TicketConfigError` (`forRepository`).
  *
  * Concurrency: writes are atomic per file (write-then-rename), but there is no cross-file
  * locking — last write wins, exactly as with the CLI.

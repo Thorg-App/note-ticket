@@ -1,7 +1,8 @@
 # note-ticket
 
 A git-backed ticket tracker whose tickets are plain markdown files with YAML frontmatter,
-stored at `<git-repo-root>/_tickets`. It ships two surfaces:
+stored at `<git-repo-root>/_tickets` (or one shared store for nested repos, via a config file).
+It ships two surfaces:
 
 - **[`ticket` — the CLI](docs/cli.md)** — create, list, query and graph tickets from a shell.
 - **[`note-ticket` — the npm library](docs/npm-library.md)** — the same operations as a typed

@@ -1,4 +1,5 @@
 import { FileSystemError } from "../core/file-system-error.js";
+import { TicketConfigError } from "../core/ticket-config.js";
 import { CorruptTicketFileError } from "../core/ticket-file-error.js";
 import type { TicketStore } from "../core/ticket-store.js";
 import { BrokenPipe } from "./broken-pipe.js";
@@ -153,6 +154,10 @@ class Cli {
         // Likewise an unwritable ticket or a read-only checkout: the user's environment, not
         // a defect, so it gets the `Error: ` line instead of node's stack trace.
         if (error instanceof FileSystemError) {
+            return new CliError(error.message);
+        }
+        // Likewise a broken shared-store config: the user's file to fix.
+        if (error instanceof TicketConfigError) {
             return new CliError(error.message);
         }
         return undefined;

@@ -4,7 +4,10 @@
  * so a library consumer and `tk` produce byte-identical files.
  */
 
+import { resolve } from "node:path";
+
 import { type Clock, SystemClock } from "../core/clock.js";
+import { CreatedFromDir } from "../core/created-from-dir.js";
 import { EpicAutoClose } from "../core/epic-auto-close.js";
 import { Git } from "../core/git.js";
 import { type IdResolution, IdResolver, TicketId } from "../core/id.js";
@@ -36,30 +39,40 @@ export class FileTicketManager implements TicketManager {
     private readonly clock: Clock;
     private readonly newTicketId: () => string;
     private readonly defaultAssignee: () => string;
+    /** The directory `create` records as `created_from_dir`; `undefined` writes no such line. */
+    private readonly createdFromCwd: string | undefined;
 
-    private constructor(store: TicketStore, options: FileTicketManagerOptions) {
+    private constructor(store: TicketStore, options: FileTicketManagerOptions, createdFromCwd: string | undefined) {
         this.store = store;
+        this.createdFromCwd = createdFromCwd;
         this.clock = options.clock ?? new SystemClock();
         this.newTicketId = options.newTicketId ?? (() => TicketId.generate());
         this.defaultAssignee = options.defaultAssignee ?? (() => Git.configuredUserName() ?? NO_ASSIGNEE);
     }
 
-    /** A manager over an explicit tickets directory (need not exist yet — `create` makes it). */
+    /**
+     * A manager over an explicit tickets directory (need not exist yet — `create` makes it).
+     * There is no "run from" directory, so `create` writes no `created_from_dir` line.
+     */
     static forDirectory(ticketsDir: string, options: FileTicketManagerOptions = {}): FileTicketManager {
-        return new FileTicketManager(new TicketStore(ticketsDir), options);
+        return new FileTicketManager(new TicketStore(ticketsDir), options, undefined);
     }
 
     /**
-     * A manager over the directory the CLI would use from `cwd`: `<git-repo-root>/_tickets`.
+     * A manager over the directory the CLI would use from `cwd` (`TicketsDirectory.resolve`):
+     * `<dir>/_tickets` for the topmost ancestor with the shared-store config, else
+     * `<git-repo-root>/_tickets`. `create` records `cwd` as `created_from_dir`, as the CLI does.
      *
-     * @throws Error when `cwd` is not inside a git repository.
+     * @throws Error when no shared-store config applies and `cwd` is not inside a git repository.
+     * @throws TicketConfigError / FileSystemError for a shared-store config that cannot be read or understood.
      */
     static forRepository(cwd: string = process.cwd(), options: FileTicketManagerOptions = {}): FileTicketManager {
         const resolution = TicketsDirectory.resolve(cwd);
         if (resolution.kind === "no-git-repo") {
             throw new Error(`'${cwd}' is not inside a git repository`);
         }
-        return FileTicketManager.forDirectory(resolution.path, options);
+        // WHY resolved now: a relative `cwd` must not be re-read against a later `process.chdir`.
+        return new FileTicketManager(new TicketStore(resolution.path), options, resolve(cwd));
     }
 
     get ticketsDir(): string {
@@ -83,6 +96,8 @@ export class FileTicketManager implements TicketManager {
             now: this.clock.nowIso(),
             parentId: options.parent === "" ? "" : this.get(options.parent).id,
             assignee: options.assignee ?? this.defaultAssignee(),
+            createdFromDir:
+                this.createdFromCwd === undefined ? "" : CreatedFromDir.of(this.store.storeRoot, this.createdFromCwd),
         };
         this.store.ensureDir();
         const title = NewTicketDocument.titleOf(options);

@@ -68,6 +68,8 @@ export interface NewTicketFacts {
     readonly parentId: string;
     /** Effective assignee: the explicit one if given, else the git-config default. `""` omits the line. */
     readonly assignee: string;
+    /** `CreatedFromDir.of(...)` for the directory `create` ran from. `""` omits the line. */
+    readonly createdFromDir: string;
 }
 
 /**
@@ -102,10 +104,12 @@ export class NewTicketDocument {
             { key: TicketField.TYPE, rawValue: options.type },
             { key: TicketField.PRIORITY, rawValue: options.priority },
         ];
-        // Each optional line is written only when non-empty, in bash's order.
+        // Each optional line is written only when non-empty, in bash's order (`created_from_dir`
+        // is this CLI's own addition, after bash's lines).
         NewTicketDocument.pushIfPresent(entries, TicketField.ASSIGNEE, facts.assignee);
         NewTicketDocument.pushIfPresent(entries, TicketField.EXTERNAL_REF, options.externalRef);
         NewTicketDocument.pushIfPresent(entries, TicketField.PARENT, facts.parentId);
+        NewTicketDocument.pushIfPresent(entries, TicketField.CREATED_FROM_DIR, facts.createdFromDir);
         // `tags` is ALWAYS written (empty array when none), so every fresh ticket carries the
         // field ready to be hand-edited — divergence #22 from bash, which omitted it when empty.
         entries.push({ key: TicketField.TAGS, rawValue: NewTicketDocument.tagsValue(options.tags) });

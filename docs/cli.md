@@ -2,7 +2,8 @@
 
 Install `ticket` on your PATH and run it inside any git repository. Tickets are stored at the
 repository root under `<git-repo-root>/_tickets`, resolved via `git rev-parse --show-toplevel`.
-That location is fixed — there is no override.
+A [shared-store config](#one-store-for-nested-repos-shared-store-config) in the directory tree
+can point every directory below it at one store instead; there is no environment override.
 
 For the library API, see [npm-library.md](npm-library.md).
 
@@ -108,6 +109,36 @@ with their entire subtree, including non-hidden folders nested under them. Hidde
 *files* are not skipped: `_tickets/.draft.md` is listed like any other ticket.
 Symlinked ticket files and a symlinked `_tickets/` are followed, and `ls`/`query`
 list tickets in path order.
+
+## One store for nested repos (shared-store config)
+
+A top repo with submodules — and worktrees nested inside those submodules — would otherwise get
+one `_tickets` per repo and per worktree. To make every command run anywhere below a directory
+use ONE store, `<dir>/_tickets`, create `<dir>/.config/ticket/ticket_config.json`:
+
+```json
+{"use_this_repo_tickets_for_all_subdirectories": true}
+```
+
+- Every command walks from the current directory up to the filesystem root. Each directory
+  whose config has the flag `true` is a candidate; the **topmost** one wins.
+- Directories, not git: from a submodule's worktree (`top/sub/.worktree/x/`) git cannot see the
+  superproject, but the directory nesting always holds. No git repo is needed when a config applies.
+- Flag `false` or absent: that file is ignored. No config applies: `<git-repo-root>/_tickets`, as before.
+- A config that is not valid JSON, is not a JSON object, holds a non-boolean flag, or cannot be
+  read fails every command with `Error: ticket config <path> …` naming the file. It is never
+  skipped, because skipping it would silently scatter tickets back into each repo.
+- `create` is still the only command that creates `<dir>/_tickets`.
+
+Many worktrees may write to the shared store at once. Each write is atomic per file, but there
+is no locking across processes, exactly as within one repo: two edits of the same ticket at the
+same moment keep the last one.
+
+## Where a ticket was created
+
+`create` records `created_from_dir`: the directory it ran from, relative to the directory that
+holds `_tickets` (the top repo with a shared-store config, else the git root), with `/`
+separators. It is `.` at that directory itself, and the absolute path if `create` ran outside it.
 
 ## File requirements and errors
 

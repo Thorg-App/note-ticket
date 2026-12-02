@@ -14,7 +14,9 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 
 - `frontmatter.ts` — `Frontmatter` (key-order-preserving block, raw values) + `TicketDocument` (block + body, byte-exact round trip)
 - `ticket.ts` — `Ticket` entity: typed field accessors, immutable `withField`/`withoutField`, `toJsonRecord()` (the `query` payload), `TicketField` (the on-disk key names, one place), `TicketStatus` (the union of statuses this CLI WRITES — `Ticket.status` stays `string` because disk text is arbitrary; text becomes a `TicketStatus` only via `TicketStatusArgument.parsed`; `TicketStatus` = built-ins | branded `CustomTicketStatus`)
-- `ticket-store.ts` — `TicketsDirectory.resolve()` and `TicketStore` (discovery/load/save); `collectFiles()` is the single source of truth for "what is a ticket file"
+- `ticket-store.ts` — `TicketsDirectory.resolve()` (shared-store config first, else git root) and `TicketStore` (discovery/load/save); `collectFiles()` is the single source of truth for "what is a ticket file"
+- `ticket-config.ts` — `TicketConfig.sharedStoreRoot()`: walks cwd up to `/`, the TOPMOST `<dir>/.config/ticket/ticket_config.json` with `use_this_repo_tickets_for_all_subdirectories: true` wins. Directories, not git, because git cannot see the superproject from a submodule's worktree. A broken config throws `TicketConfigError` (adopted into `CliError` by `main.ts`), never skipped
+- `created-from-dir.ts` — `CreatedFromDir.of()`: `create`'s `created_from_dir` (cwd relative to the store root, POSIX, `.` at root, absolute when outside); both paths realpath'd
 - `id.ts` — `TicketId.generate()`, `IdResolver` (exact beats partial, ambiguity is an error)
 - `ticket-file-error.ts` — `CorruptTicketFileError` and its two cases: `MissingTicketIdError` (a block that parsed, no `id`) and `MissingFrontmatterBlockError` (no block at all — and CRLF, which is unsupported and named as the cause instead of the `id`)
 - `file-system-error.ts` — `FileSystemError.guarding(operation, path, body)`: the ONE place an OS-level failure (EACCES, EROFS, ENOSPC, …) becomes a one-line message naming the path the USER knows, not `save`'s scratch file. Anything without an errno is rethrown so a defect keeps its stack trace. Every `node:fs` call in `ticket-store.ts` goes through it
@@ -40,7 +42,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `pager.ts` / `child-exit.ts` / `spawned-child.ts` — `show`'s `$TICKET_PAGER` handoff (TTY only) and the shared "adopt the child's exit code, 127 when the binary is missing" rule; `SpawnedChild` is the ONE place that policy lives, for `jq`, `$PAGER` and `$EDITOR` alike
 - `terminal.ts` — `Terminal` (`[ -t 0 ]`, `[ -t 1 ]`, read stdin), injected via `CommandEnvironment`. WHY an interface: the terminal arms of `edit` and `add-note` are unreachable from BDD, so only a unit test can say "both streams are terminals"
 - `store-resolver.ts` — bash `init_tickets_dir` semantics: `forReadCommand()`/`forWriteCommand()` require an existing dir, `forCreateCommand()` mkdir -p's it. `create` is the ONLY command allowed to, and bash does it BEFORE parsing args
-- `command-environment.ts` / `program-name.ts` — the ambient process a command runs in: invoked program name (usage text interpolates it — `TICKET_INVOKED_AS`, never a hardcoded `ticket`), clock, new-id and default-assignee sources. `CommandEnvironment.forProcess()` is the one place the real environment is bound; tests pass their own
+- `command-environment.ts` / `program-name.ts` — the ambient process a command runs in: invoked program name (usage text interpolates it — `TICKET_INVOKED_AS`, never a hardcoded `ticket`), clock, new-id and default-assignee sources, working directory (`created_from_dir`). `CommandEnvironment.forProcess()` is the one place the real environment is bound; tests pass their own
 - `choice-argument.ts` — `ChoiceArgument`: the ONE rule for an argument that must be one of fixed literals (`invalid <noun> '<x>'. Must be one of: …` + the `Valid <nouns>:` usage tail). `TicketProfileArgument` (`commands/profile.ts`) is an instance; `TicketStatusArgument` (`commands/status.ts`) wraps one for the built-ins and also admits custom statuses
 - `commands/status.ts` — `TicketStatusArgument.parsed` (the ONE place text becomes a `TicketStatus`); `STATUS_WRAPPERS` carries `start`/`close`/`reopen`; the pure change itself is core's `status-update.ts`
 - `commands/add-note.ts` — the ONLY write that APPENDS bytes (`TicketStore.appendTo`) instead of rewriting through `save`, because bash used `>>` and a rename would replace a symlinked ticket with a regular file. The note layout is core's `ticket-note.ts`; `NoteText` is the argument/stdin/TTY choice
@@ -54,7 +56,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 
 Data model: Filenames are title-based (e.g., `my-note.md`). The `id` field in frontmatter is the stable identifier. `title` is stored in frontmatter (double-quoted). No `# heading` for title in body.
 
-Dependencies at runtime: **node**, **git** (repo-root resolution), plus bash/coreutils/`find` for the launcher. **npm** only when the launcher has to build. **jq** only for `query <jq-filter>`.
+Dependencies at runtime: **node**, **git** (repo-root resolution, unless a shared-store config applies), plus bash/coreutils/`find` for the launcher. **npm** only when the launcher has to build. **jq** only for `query <jq-filter>`.
 
 ## Library API (npm)
 

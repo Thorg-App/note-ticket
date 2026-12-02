@@ -1,3 +1,4 @@
+import { CreatedFromDir } from "../../core/created-from-dir.js";
 import {
     type CreateOptions,
     CreateOptionsDefaults,
@@ -83,6 +84,7 @@ export class CreateCommand {
             now: environment.clock.nowIso(),
             parentId: CreateCommand.parentId(store, options.parent),
             assignee: options.assignee ?? environment.defaultAssignee(),
+            createdFromDir: CreatedFromDir.of(store.storeRoot, environment.workingDirectory()),
         };
         const title = NewTicketDocument.titleOf(options);
         const filename = Slug.uniqueFilename(title, (candidate) => store.topLevelFileExists(candidate));

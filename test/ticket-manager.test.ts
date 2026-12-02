@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -94,6 +94,35 @@ describe("FileTicketManager.create", () => {
         const manager = managerOf();
         assert.throws(() => manager.create({ title: "Child", parent: "nosuch" }), TicketNotFoundError);
         assert.deepEqual(manager.list(), []);
+    });
+});
+
+describe("FileTicketManager.forRepository with a shared-store config", () => {
+    let workDir: string;
+
+    beforeEach(() => {
+        const configDir = join(root, ".config", "ticket");
+        mkdirSync(configDir, { recursive: true });
+        writeFileSync(join(configDir, "ticket_config.json"), '{"use_this_repo_tickets_for_all_subdirectories": true}');
+        workDir = join(root, "sub", "src");
+        mkdirSync(workDir, { recursive: true });
+    });
+
+    function managerFromWorkDir(): FileTicketManager {
+        return FileTicketManager.forRepository(workDir, {
+            clock: new FixedClock(NOW),
+            newTicketId: () => ID_A,
+            defaultAssignee: () => "",
+        });
+    }
+
+    it("uses the config directory's _tickets", () => {
+        assert.equal(managerFromWorkDir().ticketsDir, join(realpathSync(root), "_tickets"));
+    });
+
+    it("records cwd relative to the config directory as created_from_dir", () => {
+        const ticket = managerFromWorkDir().create({ title: "From sub" });
+        assert.equal(ticket.frontmatter.getString("created_from_dir"), "sub/src");
     });
 });
 
