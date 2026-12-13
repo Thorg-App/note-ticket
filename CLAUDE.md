@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-User docs are split by surface: `README.md` is the landing page, `docs/cli.md` is the CLI reference, `docs/npm-library.md` is the library-consumer guide. Run `ticket help` for the command reference. Always update `docs/cli.md` when adding/changing commands and flags, and `docs/npm-library.md` when the exported library surface changes. Docs say `ticket` — the only installed name.
+User docs are split by surface: `README.md` is the landing page, `docs/cli.md` is the CLI reference, `docs/npm-library.md` is the library-consumer guide. `ticket help` is the short agent guide; `ticket --help-full-cli` is the complete command reference. Always update `docs/cli.md` when adding/changing commands and flags, and `docs/npm-library.md` when the exported library surface changes. Docs say `ticket` — the only installed name.
 
 ## Architecture
 
@@ -44,6 +44,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `pager.ts` / `child-exit.ts` / `spawned-child.ts` — `show`'s `$TICKET_PAGER` handoff (TTY only) and the shared "adopt the child's exit code, 127 when the binary is missing" rule; `SpawnedChild` is the ONE place that policy lives, for `jq`, `$PAGER` and `$EDITOR` alike
 - `terminal.ts` — `Terminal` (`[ -t 0 ]`, `[ -t 1 ]`, read stdin), injected via `CommandEnvironment`. WHY an interface: the terminal arms of `edit` and `add-note` are unreachable from BDD, so only a unit test can say "both streams are terminals"
 - `store-resolver.ts` — bash `init_tickets_dir` semantics: `forReadCommand()`/`forWriteCommand()` require an existing dir, `forCreateCommand()` mkdir -p's it. `create` is the ONLY command allowed to, and bash does it BEFORE parsing args
+- `tickets-dir-description.ts` — help's setup-aware "where do this directory's tickets live" text; NEVER throws for a setup problem (no repo, broken config), so help cannot fail
 - `command-environment.ts` / `program-name.ts` — the ambient process a command runs in: invoked program name (usage text interpolates it — `TICKET_INVOKED_AS`, never a hardcoded `ticket`), clock, new-id and default-assignee sources, working directory (`created_from_dir`). `CommandEnvironment.forProcess()` is the one place the real environment is bound; tests pass their own
 - `choice-argument.ts` — `ChoiceArgument`: the ONE rule for an argument that must be one of fixed literals (`invalid <noun> '<x>'. Must be one of: …` + the `Valid <nouns>:` usage tail). `TicketProfileArgument` (`commands/profile.ts`) is an instance; `TicketStatusArgument` (`commands/status.ts`) wraps one for the built-ins and also admits custom statuses
 - `commands/status.ts` — `TicketStatusArgument.parsed` (the ONE place text becomes a `TicketStatus`); `STATUS_WRAPPERS` carries `start`/`close`/`reopen`; the pure change itself is core's `status-update.ts`

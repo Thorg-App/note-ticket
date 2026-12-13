@@ -20,7 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { FileSystemError } from "./file-system-error.js";
 import { Git } from "./git.js";
 import { Ticket } from "./ticket.js";
-import { TicketConfig } from "./ticket-config.js";
+import { TICKET_CONFIG_RELATIVE_PATH, TicketConfig } from "./ticket-config.js";
 import { MissingFrontmatterBlockError, MissingTicketIdError } from "./ticket-file-error.js";
 
 const TICKETS_DIR_NAME = "_tickets";
@@ -31,7 +31,12 @@ const FILE_ENCODING = "utf8";
 const TEMP_FILE_SUFFIX = ".tmp";
 
 export type TicketsDirResolution =
-    | { readonly kind: "resolved"; readonly path: string }
+    | {
+          readonly kind: "resolved";
+          readonly path: string;
+          /** The shared-store config file that chose `path`; absent when the git root did. */
+          readonly sharedStoreConfig?: string;
+      }
     | { readonly kind: "no-git-repo" };
 
 /**
@@ -53,11 +58,19 @@ export class TicketsDirectory {
      *   or understood — never silently skipped, see `TicketConfig`.
      */
     static resolve(cwd: string = process.cwd()): TicketsDirResolution {
-        const storeRoot = TicketConfig.sharedStoreRoot(cwd) ?? Git.repoRoot(cwd);
-        if (storeRoot === undefined) {
+        const sharedStoreRoot = TicketConfig.sharedStoreRoot(cwd);
+        if (sharedStoreRoot !== undefined) {
+            return {
+                kind: "resolved",
+                path: join(sharedStoreRoot, TICKETS_DIR_NAME),
+                sharedStoreConfig: join(sharedStoreRoot, TICKET_CONFIG_RELATIVE_PATH),
+            };
+        }
+        const repoRoot = Git.repoRoot(cwd);
+        if (repoRoot === undefined) {
             return { kind: "no-git-repo" };
         }
-        return { kind: "resolved", path: join(storeRoot, TICKETS_DIR_NAME) };
+        return { kind: "resolved", path: join(repoRoot, TICKETS_DIR_NAME) };
     }
 }
 

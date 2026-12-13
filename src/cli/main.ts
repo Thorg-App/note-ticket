@@ -12,7 +12,7 @@ import { ClosedCommand } from "./commands/closed.js";
 import { CreateCommand } from "./commands/create.js";
 import { DepCommand } from "./commands/dep.js";
 import { EditCommand } from "./commands/edit.js";
-import { HelpCommand } from "./commands/help.js";
+import { HELP_FULL_CLI_FLAG, HelpCommand } from "./commands/help.js";
 import { LinkCommand } from "./commands/link.js";
 import { LsCommand } from "./commands/ls.js";
 import { ProfileCommand } from "./commands/profile.js";
@@ -25,6 +25,7 @@ import { UnlinkCommand } from "./commands/unlink.js";
 import { ExitCode } from "./exit-codes.js";
 import { ListOptions } from "./list-options.js";
 import { StoreResolver } from "./store-resolver.js";
+import { TicketsDirDescription } from "./tickets-dir-description.js";
 
 /** How a read command turns an open tickets directory into printable output. */
 type ReadCommandBody = (store: TicketStore, options: ListOptions) => string;
@@ -58,7 +59,12 @@ class Cli {
             case "help":
             case "--help":
             case "-h":
-                process.stdout.write(HelpCommand.render(environment.programName));
+                process.stdout.write(Cli.shortHelp(environment));
+                return ExitCode.SUCCESS;
+            case HELP_FULL_CLI_FLAG:
+                process.stdout.write(
+                    HelpCommand.full(environment.programName, Cli.ticketsDirDescription(environment)),
+                );
                 return ExitCode.SUCCESS;
             case "ls":
             case "list":
@@ -115,7 +121,7 @@ class Cli {
                 return ShowCommand.run(StoreResolver.forReadCommand(), args);
             default:
                 process.stderr.write(`Unknown command: ${command}\n`);
-                process.stderr.write(HelpCommand.render(environment.programName));
+                process.stderr.write(Cli.shortHelp(environment));
                 return ExitCode.FAILURE;
         }
     }
@@ -128,6 +134,14 @@ class Cli {
         const store = StoreResolver.forReadCommand();
         process.stdout.write(body(store, ListOptions.parse(args)));
         return ExitCode.SUCCESS;
+    }
+
+    private static shortHelp(environment: CommandEnvironment): string {
+        return HelpCommand.short(environment.programName, Cli.ticketsDirDescription(environment));
+    }
+
+    private static ticketsDirDescription(environment: CommandEnvironment): string {
+        return TicketsDirDescription.of(environment.workingDirectory);
     }
 
     private static setStatus(

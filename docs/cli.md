@@ -37,54 +37,18 @@ needs the `src/` tree next to it. Symlink it, or copy the whole checkout.
 
 ## Commands
 
-```
-ticket - minimal ticket system with dependency tracking
+Two help depths, both printed on stdout with exit 0:
 
-Usage: ticket <command> [args]
+- `ticket help` (also `--help`, `-h`) — the short guide for agents: the core commands, `query`
+  with jq filter examples, the ticket file anatomy (frontmatter fields, body, what is safe to
+  hand-edit), and the ACTUAL tickets directory for the current directory, naming the
+  shared-store config when one applies. It never fails: outside a git repo, or with a broken
+  config, it says so in plain words instead. An unknown command prints it on stderr (exit 1).
+- `ticket --help-full-cli` — the complete reference: every command and flag (`--assignee`,
+  `--design`, `blocked`, `closed`, `dep tree`, `edit`, `profile`, `auto-close-epics`, ...),
+  plus the same `query`, anatomy and storage sections.
 
-Commands:
-  create [title] [options] Create ticket, prints JSON with id and full_path.
-                           When creating tickets SPLIT them up so that processing each ticket
-                           will fit into 200K context window. IF common planning is required for tickets
-                           create a ticket for plan creation and make it a dependency of implementation tickets.
-    -d, --description      Description text. Goes into markdown body of the ticket.
-                           MUST be self contained, if referencing files make sure they are referenced
-                           with full relative path from git repo. And NOT just the file names.
-                           This should give GOOD context for new agent picking this up.
-                           For newlines use bash $'...\n...' quoting, e.g.:
-                             -d $'First line.\n\nSecond paragraph.\n- bullet'
-    --design               Design notes
-    --acceptance           Acceptance criteria
-    -t, --type             Type (bug|feature|task|epic|chore) [default: task]
-    -p, --priority         Priority 0-4, 0=highest [default: 2]
-    -a, --assignee         Assignee
-    --external-ref         External reference (e.g., gh-123, JIRA-456)
-    --parent               Parent ticket ID
-    --tags                 Comma-separated tags (e.g., --tags ui,backend,urgent)
-  start <id>               Set status to in_progress
-  close <id>               Set status to closed
-  reopen <id>              Set status to open
-  status <id> <status>     Update status (open|in_progress|closed|punted), or a custom
-                           name like p2 that ready/blocked never pick up
-  profile <id> <profile>   Set processing profile (standard|higher)
-  auto-close-epics         Close every epic whose dependencies are all closed
-  dep <id> <dep-id>        Add dependency (id depends on dep-id)
-  dep tree [--full] <id>   Show dependency tree (--full disables dedup)
-  dep cycle                Find dependency cycles in open tickets
-  undep <id> <dep-id>      Remove dependency
-  link <id> <id> [id...]   Link tickets together (symmetric)
-  unlink <id> <target-id>  Remove link between tickets
-  ls|list [--status=X] [-a X] [-T X]   List tickets
-  ready [-a X] [-T X]      List open/in-progress tickets with deps resolved (never epics)
-  blocked [-a X] [-T X]    List open/in-progress tickets with unresolved deps
-  closed [--limit=N] [-a X] [-T X] List recently closed tickets (default 20, by mtime)
-  show <id>                Display ticket
-  edit <id>                Open ticket in $EDITOR
-  add-note <id> [text]     Append timestamped note (or pipe via stdin)
-  query [jq-filter]        Output tickets as JSONL (includes full_path)
-```
-
-`ticket help` prints the same text.
+The help text is the one source for command syntax; run it rather than copying it here.
 
 ## Agent setup
 

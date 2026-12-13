@@ -188,6 +188,7 @@ describe("TicketsDirectory.resolve with a shared-store config", () => {
         assert.deepEqual(TicketsDirectory.resolve(tree.dir("top/sub/src")), {
             kind: "resolved",
             path: join(tree.root, "top", "_tickets"),
+            sharedStoreConfig: join(tree.root, "top", TICKET_CONFIG_RELATIVE_PATH),
         });
     });
 

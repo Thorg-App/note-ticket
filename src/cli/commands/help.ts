@@ -1,11 +1,110 @@
-/** `help` command: usage text. Byte-identical to bash cmd_help in ./ticket. */
+import { LINE_SEPARATOR } from "../../core/text.js";
+
+/** The flag that prints the complete reference; the short help names it. */
+export const HELP_FULL_CLI_FLAG = "--help-full-cli";
+
+/**
+ * Help text. Two depths, composed from shared sections so no fact is written twice:
+ *
+ * - `short` (`help`, `--help`, `-h`): what an agent needs on every call — the core commands,
+ *   `query` with examples, the ticket file anatomy, and where THIS directory's tickets live.
+ * - `full` (`--help-full-cli`): every command and flag, plus the same shared sections.
+ *
+ * WHY the tickets dir is passed in, not resolved here: resolution touches the file system and
+ * must never make help fail; `TicketsDirDescription` owns that and hands over finished text.
+ */
 export class HelpCommand {
-    static render(cmd: string): string {
-        return `${cmd} - minimal ticket system with dependency tracking
+    static short(cmd: string, ticketsDirDescription: string): string {
+        return [
+            HelpCommand.header(cmd),
+            ticketsDirDescription,
+            "",
+            HelpCommand.coreCommands(),
+            HelpCommand.query(cmd),
+            HelpCommand.anatomy(),
+            `All commands and flags (assignee, blocked, closed, dep tree, edit, ...): ${cmd} ${HELP_FULL_CLI_FLAG}`,
+            "",
+        ].join(LINE_SEPARATOR);
+    }
+
+    static full(cmd: string, ticketsDirDescription: string): string {
+        return [
+            HelpCommand.header(cmd),
+            HelpCommand.allCommands(),
+            HelpCommand.query(cmd),
+            HelpCommand.anatomy(),
+            HelpCommand.storageRules(),
+            ticketsDirDescription,
+            "",
+        ].join(LINE_SEPARATOR);
+    }
+
+    private static header(cmd: string): string {
+        return `${cmd} - minimal ticket system with dependency tracking: one markdown file per ticket
 
 Usage: ${cmd} <command> [args]
+`;
+    }
 
-Commands:
+    private static coreCommands(): string {
+        return `Commands (<id>: the full id or any unique substring of it):
+  create [title] [options]  Create a ticket. Prints JSON with id and full_path.
+    -d, --description TEXT  Markdown body. MUST be self-contained: name files by repo-relative path.
+                            Newlines: -d $'First line.\\n\\n- bullet'
+    -t, --type TYPE         bug|feature|task|epic|chore [default: task]
+    -p, --priority N        0-4, 0=highest [default: 2]
+    --tags a,b              Comma-separated tags
+    --parent <id>           Parent ticket
+  show <id>                 Print the file, then its Blockers/Blocking/Children/Linked
+  start|close|reopen <id>   Set status to in_progress | closed | open
+  status <id> <status>      Set status: open|in_progress|closed|punted, or a custom name (p2)
+  dep <id> <dep-id>         <id> depends on <dep-id>. undep <id> <dep-id> removes it
+  link <id> <id> [id...]    Link tickets both ways. unlink <id> <id> removes it
+  add-note <id> [text]      Append a timestamped note (text, or stdin when absent)
+  ls [--status=X] [-T tag]  List: <id> [<status>] - <title>[ <- [<dep ids>]]
+  ready                     Open/in_progress non-epic tickets whose deps are all closed
+  query [jq-filter]         Print tickets as JSONL, filtered by jq when a filter is given
+`;
+    }
+
+    private static query(cmd: string): string {
+        return `query: one JSON object per ticket: every frontmatter key plus full_path. Values are
+strings (priority too: "1"), except [a, b] values (deps, links, tags), which are arrays:
+  ${cmd} query 'select(.status == "in_progress")'                  # tickets in progress
+  ${cmd} query 'select(.type == "bug" and .priority == "0") | .id'  # ids of P0 bugs
+  ${cmd} query 'select(any(.tags[]?; . == "auth")) | .full_path'    # files tagged auth
+`;
+    }
+
+    private static anatomy(): string {
+        return `Ticket file: <tickets dir>/<title-slug>.md. Hand-editing it is supported. Example:
+  ---
+  id: nid_k3v9q2m7x1c8b4n6z0w5r2t8y_e
+  title: "Fix login bug"
+  status: open
+  deps: [nid_r0ra2p9sdeagx12a49zhws9tn_e]
+  links: []
+  created_iso: 2026-12-13T19:05:33Z
+  status_updated_iso: 2026-12-13T19:05:33Z
+  type: bug
+  priority: 1
+  tags: [auth, ui]
+  ---
+
+  Login fails on an empty password.
+Body: markdown. add-note appends under '## Notes': a '**<UTC time>**' line, then the text.
+id: opaque unique string that create makes (tid_<number>_e; older or offline: tid_/nid_<random>_e).
+MUST NOT change; never invent one.
+deps: ids this ticket waits on; each blocks it until closed. links: related ids; a link
+MUST be listed in both files. Status commands also set status_updated_iso (closed_iso on close).
+Optional keys: assignee, parent (an id), external-ref, created_from_dir, closed_iso, profile.
+Keep one 'key: value' per line, arrays as [a, b]. The filename is cosmetic: rename it (keep .md),
+or move it into any non-hidden subfolder.
+`;
+    }
+
+    private static allCommands(): string {
+        return `Commands:
   create [title] [options] Create ticket, prints JSON with id and full_path.
                            When creating tickets SPLIT them up so that processing each ticket
                            will fit into 200K context window. IF common planning is required for tickets
@@ -45,14 +144,17 @@ Commands:
   edit <id>                Open ticket in $EDITOR
   add-note <id> [text]     Append timestamped note (or pipe via stdin)
   query [jq-filter]        Output tickets as JSONL (includes full_path)
+  help, --help, -h         Short help
+  ${HELP_FULL_CLI_FLAG}          This reference
+`;
+    }
 
-Tickets live at <git-repo-root>/_tickets. To share ONE store across nested repos and
+    private static storageRules(): string {
+        return `Tickets live at <git-repo-root>/_tickets. To share ONE store across nested repos and
 their worktrees, put {"use_this_repo_tickets_for_all_subdirectories": true} in
 <dir>/.config/ticket/ticket_config.json: the topmost such <dir> at or above you wins, and its
 <dir>/_tickets is used (no git repo needed).
 create records created_from_dir: where it ran, relative to the directory holding _tickets.
-Tickets stored as markdown files in _tickets/ (filenames derived from title)
-IDs are stored in frontmatter at 'id' field;
 Tickets may be organized into nested subfolders (e.g. _tickets/backend/api/foo.md)
 by simply moving the files; all commands search every nesting level.
 Every .md file at any depth is a ticket, except those inside a hidden

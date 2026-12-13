@@ -301,7 +301,7 @@ Reach for these when `TicketManager` is not enough:
 
 | Symbol | Use |
 |---|---|
-| `TicketsDirectory.resolve(cwd?)` | The CLI's directory resolution as data: `{ kind: "resolved", path }` or `{ kind: "no-git-repo" }` (no shared-store config and no git repo). |
+| `TicketsDirectory.resolve(cwd?)` | The CLI's directory resolution as data: `{ kind: "resolved", path, sharedStoreConfig? }` (`sharedStoreConfig`: the config file that chose `path`, absent when the git root did) or `{ kind: "no-git-repo" }` (no shared-store config and no git repo). |
 | `TicketStore` | Discovery/load/save over one directory: `collectFiles`, `load`, `loadAll`, `loadRecent`, `save`, `appendTo`. `collectFiles` is the single source of truth for "what is a ticket file". |
 | `IdResolver` / `IdCandidate` / `IdResolution` | Id resolution as DATA (`resolved` / `not-found` / `ambiguous`) instead of thrown errors — useful for building your own message. |
 | `TicketId.generate()` | A fresh random `tid_<14 chars of [a-z0-9], at least one letter>_e` (no network). |

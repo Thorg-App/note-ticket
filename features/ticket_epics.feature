@@ -116,7 +116,7 @@ Feature: Epics
     Then the command should succeed
     And the output should be "No epics to auto-close"
 
-  Scenario: The command is listed in help
-    When I run "ticket help"
+  Scenario: The command is listed in the full help reference
+    When I run "ticket --help-full-cli"
     Then the command should succeed
     And the output should contain "auto-close-epics"

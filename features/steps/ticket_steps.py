@@ -955,6 +955,20 @@ def step_created_ticket_in_tickets_dir_of(context, directory):
         f"Ticket at {ticket_path}, expected it in {expected_dir}"
 
 
+@then(r'the output should contain the tickets directory of "(?P<directory>[^"]+)"')
+def step_output_contains_tickets_dir_of(context, directory):
+    """Assert stdout names the absolute `<directory>/_tickets` (`.` = test root), symlinks resolved."""
+    expected = str((Path(context.test_dir) / directory / '_tickets').resolve())
+    assert expected in context.stdout, f"Expected stdout to contain '{expected}'\nActual: {context.stdout}"
+
+
+@then(r'the output should contain the ticket config path of "(?P<directory>[^"]+)"')
+def step_output_contains_ticket_config_of(context, directory):
+    """Assert stdout names the absolute shared-store config path of `<directory>` (`.` = test root)."""
+    expected = str((Path(context.test_dir) / directory).resolve() / TICKET_CONFIG_RELATIVE_PATH)
+    assert expected in context.stdout, f"Expected stdout to contain '{expected}'\nActual: {context.stdout}"
+
+
 @then(r'the created ticket should contain "(?P<text>[^"]+)"')
 def step_created_ticket_contains(context, text):
     """Assert the most recently created ticket contains text."""
