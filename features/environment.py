@@ -41,6 +41,11 @@ def before_scenario(context, scenario):
     context.tool_dir = None
     context.ticket_script_override = None
 
+    # The shared ticket-id counter is OFF unless a scenario starts the local fake
+    # (features/steps/id_counter_steps.py): tests MUST NOT claim real ids over the network.
+    os.environ['TICKET_ID_COUNTER_URL'] = ''
+    context.fake_id_counter = None
+
     # Initialize tracking
     context.tickets = {}
     context.last_created_id = None
@@ -51,6 +56,10 @@ def before_scenario(context, scenario):
 
 def after_scenario(context, scenario):
     """Clean up temporary directories after each scenario."""
+    fake_id_counter = getattr(context, 'fake_id_counter', None)
+    if fake_id_counter is not None:
+        fake_id_counter.shutdown()
+        fake_id_counter.server_close()
     if hasattr(context, 'test_dir') and os.path.exists(context.test_dir):
         _restore_directory_permissions(context.test_dir)
         shutil.rmtree(context.test_dir)

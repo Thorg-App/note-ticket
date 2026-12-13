@@ -57,6 +57,11 @@ afterEach(() => {
 });
 
 describe("FileTicketManager.create", () => {
+    it("defaults to a random tid_ id, not the network counter", () => {
+        const manager = FileTicketManager.forDirectory(join(root, "_tickets"), { defaultAssignee: () => "" });
+        assert.match(manager.create({ title: "Default id" }).id, /^tid_[a-z0-9]{14}_e$/);
+    });
+
     it("writes the same bytes tk create writes, creating the directory", () => {
         const ticket = managerOf().create({ title: "My ticket", description: "Body text" });
         assert.equal(

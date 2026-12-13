@@ -206,10 +206,23 @@ Feature: Ticket Creation
     Then the command should succeed
     And the created ticket should have field "title" with value "Frontmatter Title"
 
-  Scenario: Generated ticket ID has nid_ prefix and _e suffix
+  Scenario: Generated ticket ID has tid_ prefix and _e suffix
     When I run "ticket create 'ID format test'"
     Then the command should succeed
     And the output should match a ticket ID pattern
+
+  Scenario: New ticket id comes from the shared id counter
+    Given the ticket id counter hands out 42
+    When I run "ticket create 'Counted'"
+    Then the command should succeed
+    And the created ticket id should be "tid_42_e"
+
+  Scenario: Counter failure falls back to a random id with a warning
+    Given the ticket id counter answers HTTP 500
+    When I run "ticket create 'Fallback'"
+    Then the command should succeed
+    And the created ticket id should be a random tid_ id
+    And stderr should contain "ticket id counter unavailable [HTTP 500]"
 
   Scenario: created_from_dir is . when created at the repo root
     When I run "ticket create 'At root'"

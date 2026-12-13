@@ -167,6 +167,22 @@ the id must contain the text you typed as a substring, and more than one match a
 winning tier is an error. Surrounding whitespace is trimmed. An **empty** id matches
 nothing, so `ticket show "$UNSET_VAR"` fails instead of picking an arbitrary ticket.
 
+Partial matching on short counter ids can be ambiguous: `12` matches both `tid_12_e` and
+`tid_123_e`. Type the full id (`tid_12_e`) — an exact match always wins.
+
+### How `create` makes a new id
+
+- **`tid_<N>_e`** (default): `create` claims the next number `N` from a shared counter
+  service, so ids are short and unique across every repo that uses it.
+- **`tid_<14 random [a-z0-9]>_e`** when the counter is off or fails (network error, a 2-second
+  timeout, a non-200 answer, a malformed answer). The random part always holds at least one
+  letter, so it never equals a counter id. On failure `create` prints one `Warning: ticket id
+  counter unavailable [...]` line on stderr; stdout is the usual JSON line, and the ticket is
+  created either way.
+- `TICKET_ID_COUNTER_URL` overrides the counter URL. Set it to the empty string
+  (`export TICKET_ID_COUNTER_URL=`) to turn the counter off: random ids, no warning.
+- Older tickets keep their `nid_<25 chars>_e` ids; every command still finds them.
+
 ## Status timestamps
 
 Every command that writes a status — `status`, `start`, `close`, `reopen` and

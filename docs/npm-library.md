@@ -71,7 +71,7 @@ inputs still. Every omitted field is the real thing:
 | Field | Default |
 |---|---|
 | `clock?: Clock` | `SystemClock` — the source of `created_iso` / `status_updated_iso` / `closed_iso`. |
-| `newTicketId?: () => string` | `TicketId.generate()`. |
+| `newTicketId?: () => string` | `TicketId.generate()`: a random `tid_` id, no network. Unlike the CLI, the library does NOT use the shared id counter by default, because the claim blocks the event loop (up to ~3 s when the counter is slow). Opt in with `newTicketId: CounterTicketIdSource.forEnvironment(process.env, (message) => process.emitWarning(message))` — the CLI's rule ([cli.md](cli.md#how-create-makes-a-new-id)), including `TICKET_ID_COUNTER_URL`; a counter failure goes to your callback, never thrown. |
 | `defaultAssignee?: () => string` | `git config user.name`, or `""` (which omits the line). |
 
 ```typescript
@@ -79,7 +79,7 @@ import { FileTicketManager, FixedClock } from "note-ticket";
 
 const manager = FileTicketManager.forDirectory(tmpDir, {
     clock: new FixedClock("2026-01-01T00:00:00Z"),
-    newTicketId: () => "nid_test_e",
+    newTicketId: () => "tid_test_e",
 });
 ```
 
@@ -304,7 +304,8 @@ Reach for these when `TicketManager` is not enough:
 | `TicketsDirectory.resolve(cwd?)` | The CLI's directory resolution as data: `{ kind: "resolved", path }` or `{ kind: "no-git-repo" }` (no shared-store config and no git repo). |
 | `TicketStore` | Discovery/load/save over one directory: `collectFiles`, `load`, `loadAll`, `loadRecent`, `save`, `appendTo`. `collectFiles` is the single source of truth for "what is a ticket file". |
 | `IdResolver` / `IdCandidate` / `IdResolution` | Id resolution as DATA (`resolved` / `not-found` / `ambiguous`) instead of thrown errors — useful for building your own message. |
-| `TicketId.generate()` | A fresh `nid_<25 chars of [a-z0-9]>_e`. |
+| `TicketId.generate()` | A fresh random `tid_<14 chars of [a-z0-9], at least one letter>_e` (no network). |
+| `TicketId.ofCounter(n)` | `tid_<n>_e`, the id for a claimed counter number. |
 | `EpicAutoClose.closedEpics(tickets, nowIso)` | The whole auto-close run as a PURE function: the epics it would close, already stamped. Save them yourself, or just show them. |
 | `TICKET_TYPE_EPIC` | The `type` value that makes a ticket an epic — the one type that changes behavior. |
 | `Frontmatter`, `FrontmatterValue`, `TicketDocument`, `FrontmatterEntry`, `FrontmatterJsonValue` | The frontmatter layer `Ticket.frontmatter` / `Ticket.document` hand back. Values are RAW; `FrontmatterValue` interprets them. |

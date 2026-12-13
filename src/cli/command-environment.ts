@@ -1,6 +1,8 @@
 import { type Clock, SystemClock } from "../core/clock.js";
 import { Git } from "../core/git.js";
 import { TicketId } from "../core/id.js";
+import { CounterTicketIdSource } from "../core/ticket-id-counter.js";
+import { LINE_SEPARATOR } from "../core/text.js";
 import { ProgramName } from "./program-name.js";
 import { ProcessTerminal, type Terminal } from "./terminal.js";
 
@@ -19,6 +21,7 @@ const NO_ASSIGNEE = "";
  * environment is bound.
  */
 export class CommandEnvironment {
+    /** WHY the id default is random, not the counter: only `forProcess()` may reach the network, so a test never does. */
     constructor(
         readonly programName: string,
         readonly clock: Clock,
@@ -30,6 +33,10 @@ export class CommandEnvironment {
     ) {}
 
     static forProcess(): CommandEnvironment {
-        return new CommandEnvironment(ProgramName.invoked(), new SystemClock());
+        return new CommandEnvironment(
+            ProgramName.invoked(),
+            new SystemClock(),
+            CounterTicketIdSource.forEnvironment(process.env, (warning) => process.stderr.write(`Warning: ${warning}${LINE_SEPARATOR}`)),
+        );
     }
 }

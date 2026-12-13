@@ -14,8 +14,8 @@ const resolver = new IdResolver([
 ]);
 
 describe("TicketId.generate", () => {
-    it("matches the nid_<25 chars of [a-z0-9]>_e shape", () => {
-        assert.match(TicketId.generate(), /^nid_[a-z0-9]{25}_e$/);
+    it("matches the tid_<14 chars of [a-z0-9]>_e shape", () => {
+        assert.match(TicketId.generate(), /^tid_[a-z0-9]{14}_e$/);
     });
 
     it("uses the whole alphabet, not a biased subset", () => {
@@ -26,6 +26,20 @@ describe("TicketId.generate", () => {
     it("does not repeat", () => {
         const ids = new Set(Array.from({ length: 200 }, () => TicketId.generate()));
         assert.equal(ids.size, 200);
+    });
+
+    it("draws again when the random part is all digits, so it can never equal a counter id", () => {
+        const draws = ["01234567890123", "0123456789012a"];
+        assert.equal(
+            TicketId.generate(() => draws.shift() as string),
+            "tid_0123456789012a_e",
+        );
+    });
+});
+
+describe("TicketId.ofCounter", () => {
+    it("is tid_<claimed>_e", () => {
+        assert.equal(TicketId.ofCounter(42), "tid_42_e");
     });
 });
 

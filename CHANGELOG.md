@@ -11,6 +11,7 @@
 - New `punted` status (`ticket status <id> punted`): the ticket is deferred to the future. A punted ticket is not listed by `ready`/`blocked`, still appears in status-unfiltered listings (`ls`, `query`), and — unlike `closed` — keeps blocking tickets that depend on it.
 
 ### Changed
+- **New ticket ids are `tid_<N>_e`**, with `N` claimed from a shared counter service, instead of `nid_<25 random chars>_e`. When the counter is unreachable, slow (2 s timeout) or answers badly, `create` still succeeds with a random `tid_<14 chars>_e` id and prints one warning on stderr. `TICKET_ID_COUNTER_URL` overrides the counter URL; an empty value turns the counter off. Existing `nid_` tickets keep working. The library does NOT use the counter by default: `FileTicketManager.create` gets random `tid_` ids (`TicketId.generate()` now returns that form); opt in with the new `CounterTicketIdSource.forEnvironment`.
 - **`ready` no longer lists epics.** A `type: epic` ticket tracks other tickets instead of being work, so it is never offered up as something to pick up. `blocked` still lists an epic whose dependencies are not all closed, so an epic in flight stays visible with the ids holding it up.
 - Every new ticket now carries a `tags` line — `tags: []` when no `--tags` were given — so a fresh ticket is ready to hand-edit tags into, the same way `deps: []`/`links: []` already work. Previously the field was written only when tags were supplied.
 

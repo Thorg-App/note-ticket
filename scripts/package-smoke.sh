@@ -14,6 +14,9 @@
 # -- `make build`/`make test` already cover building.
 set -euo pipefail
 
+# Random ids only: a smoke run MUST NOT claim real numbers from the shared ticket-id counter.
+export TICKET_ID_COUNTER_URL=""
+
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # Under $REPO/.tmp, never the system temp dir: the installed `ticket` is EXECUTED and the
 # system temp dir is mounted noexec in this project's dev container.

@@ -29,6 +29,11 @@ const NO_ASSIGNEE = "";
  */
 export interface FileTicketManagerOptions {
     readonly clock?: Clock;
+    /**
+     * Default: a random `tid_` id, NOT the CLI's shared counter. WHY-NOT the counter: its claim
+     * blocks the event loop (up to ~3 s) and calls a network service the consumer did not ask
+     * for. Opt in with `CounterTicketIdSource.forEnvironment(process.env, warn)`.
+     */
     readonly newTicketId?: () => string;
     /** Source of the assignee used when `create`'s input has none. */
     readonly defaultAssignee?: () => string;
@@ -91,10 +96,12 @@ export class FileTicketManager implements TicketManager {
         const options = CreateOptionsDefaults.resolved(input);
         // As the CLI orders it: resolve the parent BEFORE writing anything, so an
         // unresolvable parent creates no file.
+        // WHY the parent first: claiming an id is a remote write when the counter is used.
+        const parentId = options.parent === "" ? "" : this.get(options.parent).id;
         const facts: NewTicketFacts = {
             id: this.newTicketId(),
             now: this.clock.nowIso(),
-            parentId: options.parent === "" ? "" : this.get(options.parent).id,
+            parentId,
             assignee: options.assignee ?? this.defaultAssignee(),
             createdFromDir:
                 this.createdFromCwd === undefined ? "" : CreatedFromDir.of(this.store.storeRoot, this.createdFromCwd),

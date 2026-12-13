@@ -43,6 +43,7 @@ export {
 } from "./core/frontmatter.js";
 export { TicketStore, TicketsDirectory, type TicketsDirResolution } from "./core/ticket-store.js";
 export { TicketId, IdResolver, type IdCandidate, type IdResolution } from "./core/id.js";
+export { CounterTicketIdSource, TICKET_ID_COUNTER_URL_ENV, type TicketIdWarning } from "./core/ticket-id-counter.js";
 export { TicketRelation, type RelationAddition } from "./core/ticket-relations.js";
 export { DepGraph, type BlockedTicket, type DepCycle, type TreeOptions, type TreeRow } from "./core/dep-graph.js";
 // The pure computation behind `TicketManager.autoCloseEpics`, for a consumer that wants to

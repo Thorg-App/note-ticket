@@ -1,5 +1,9 @@
 .PHONY: test build build-lib typecheck unit-test package-smoke
 
+# Every target runs with the shared ticket-id counter OFF (random ids): tests MUST NOT claim
+# real numbers over the network. BDD scenarios that need a counter start a local fake.
+export TICKET_ID_COUNTER_URL :=
+
 # node_modules is a directory whose mtime is unreliable as a target; the stamp
 # makes `npm install` run only when the manifest changes.
 NPM_STAMP := node_modules/.install-stamp

@@ -4,29 +4,53 @@
 
 import { randomBytes } from "node:crypto";
 
-const ID_PREFIX = "nid_";
+/** `tid_` marks the current id scheme; older `nid_` ids on disk stay valid (nothing checks the prefix). */
+const ID_PREFIX = "tid_";
 const ID_SUFFIX = "_e";
-const ID_RANDOM_LENGTH = 25;
+/** 36^14 ≈ 6e21 values: collision-free in practice for the rare counter-unavailable case. */
+const ID_RANDOM_LENGTH = 14;
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+const ALL_DIGITS = /^[0-9]+$/;
 
 /** Largest multiple of the alphabet size that fits in a byte, for rejection sampling. */
 const UNBIASED_BYTE_LIMIT = 256 - (256 % ID_ALPHABET.length);
 
+/** Source of `length` characters drawn from `ID_ALPHABET`; injectable so a test can force all digits. */
+export type RandomIdChars = (length: number) => string;
+
 export class TicketId {
-    /** `nid_<25 chars of [a-z0-9]>_e`. */
-    static generate(): string {
+    /** `tid_<claimed>_e`: the id for a number claimed from the shared ticket-id counter. */
+    static ofCounter(claimed: number): string {
+        return `${ID_PREFIX}${claimed}${ID_SUFFIX}`;
+    }
+
+    /**
+     * `tid_<14 chars of [a-z0-9], at least one letter>_e`: the id when the counter is off or failed.
+     *
+     * WHY at least one letter: an all-digit random part would be a valid counter id, so it could
+     * equal one the counter hands out later.
+     */
+    static generate(randomChars: RandomIdChars = TicketId.unbiasedRandomChars): string {
+        let random = randomChars(ID_RANDOM_LENGTH);
+        while (ALL_DIGITS.test(random)) {
+            random = randomChars(ID_RANDOM_LENGTH);
+        }
+        return `${ID_PREFIX}${random}${ID_SUFFIX}`;
+    }
+
+    private static unbiasedRandomChars(length: number): string {
         let random = "";
-        while (random.length < ID_RANDOM_LENGTH) {
-            for (const byte of randomBytes(ID_RANDOM_LENGTH)) {
+        while (random.length < length) {
+            for (const byte of randomBytes(length)) {
                 if (byte < UNBIASED_BYTE_LIMIT) {
                     random += ID_ALPHABET[byte % ID_ALPHABET.length];
-                    if (random.length === ID_RANDOM_LENGTH) {
+                    if (random.length === length) {
                         break;
                     }
                 }
             }
         }
-        return `${ID_PREFIX}${random}${ID_SUFFIX}`;
+        return random;
     }
 }
 

@@ -79,10 +79,13 @@ export class CreateOptionsParser {
 export class CreateCommand {
     static run(store: TicketStore, args: readonly string[], environment: CommandEnvironment): number {
         const options = CreateOptionsParser.parse(args);
+        // WHY the parent first: an unresolvable parent must fail before an id is claimed from
+        // the counter (a remote write and up to a few seconds of waiting).
+        const parentId = CreateCommand.parentId(store, options.parent);
         const facts: NewTicketFacts = {
             id: environment.newTicketId(),
             now: environment.clock.nowIso(),
-            parentId: CreateCommand.parentId(store, options.parent),
+            parentId,
             assignee: options.assignee ?? environment.defaultAssignee(),
             createdFromDir: CreatedFromDir.of(store.storeRoot, environment.workingDirectory()),
         };
