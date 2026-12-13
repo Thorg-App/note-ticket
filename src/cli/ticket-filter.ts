@@ -1,7 +1,8 @@
 import type { Ticket } from "../core/ticket.js";
 
 /**
- * The `--status` / `--assignee` / `--tag` selection shared by every listing command.
+ * The `--status` / `--assignee` / `--tag` / declared-field selection shared by every listing
+ * command. All criteria must hold (AND).
  *
  * An empty criterion matches everything, mirroring bash's `filter == ""` guards, so an
  * unset flag is the same as no flag.
@@ -16,10 +17,17 @@ export class TicketFilter {
         private readonly statusFilter: string,
         private readonly assignee: string,
         private readonly tag: string,
+        /** Declared field name -> the exact value it must have (`--leader=alice`). */
+        private readonly fieldValues: ReadonlyMap<string, string> = new Map(),
     ) {}
 
     matches(ticket: Ticket): boolean {
-        return this.statusMatches(ticket) && this.assigneeMatches(ticket) && this.tagMatches(ticket);
+        return (
+            this.statusMatches(ticket) &&
+            this.assigneeMatches(ticket) &&
+            this.tagMatches(ticket) &&
+            this.declaredFieldsMatch(ticket)
+        );
     }
 
     /**
@@ -30,7 +38,7 @@ export class TicketFilter {
      * line (bash never looks at it there). Verified against ./ticket.
      */
     ignoringStatus(): TicketFilter {
-        return new TicketFilter("", this.assignee, this.tag);
+        return new TicketFilter("", this.assignee, this.tag, this.fieldValues);
     }
 
     private statusMatches(ticket: Ticket): boolean {
@@ -43,5 +51,12 @@ export class TicketFilter {
 
     private tagMatches(ticket: Ticket): boolean {
         return this.tag === "" || ticket.hasTag(this.tag);
+    }
+
+    /** Same rule as the assignee: an empty value matches everything, an absent field reads as `""`. */
+    private declaredFieldsMatch(ticket: Ticket): boolean {
+        return [...this.fieldValues].every(
+            ([name, value]) => value === "" || (ticket.frontmatter.getString(name) ?? "") === value,
+        );
     }
 }

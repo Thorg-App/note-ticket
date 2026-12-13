@@ -1,17 +1,38 @@
 /**
- * The few facts this tool reads from git.
+ * The few facts this tool reads from git, and the one commit it makes (`commit_ticket_changes`).
  */
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { dirname, relative } from "node:path";
 
 const GIT_BINARY = "git";
 const OUTPUT_ENCODING = "utf8";
+
+/** What `Git.commitOnlyFile` did. `failed.detail` is git's own output, for the user. */
+export type SingleFileCommitResult =
+    | { readonly kind: "committed" }
+    | { readonly kind: "unchanged" }
+    | { readonly kind: "not-a-repo" }
+    | { readonly kind: "failed"; readonly detail: string };
 
 /** What bash `$( )` strips from a command's output: trailing newlines, nothing else. */
 const TRAILING_NEWLINES = /\n+$/;
 
 /**
- * Every query is best-effort and answers `undefined` rather than throwing: git may be
+ * Git's own "another git process holds the lock" failures (the index or a ref). WHY retried:
+ * agents run `create` in parallel in one checkout, and each commits; without a retry all but
+ * one would fail with exit 3 although nothing is wrong. Nothing was written when git says this.
+ */
+const LOCK_CONTENTION = /index\.lock|cannot lock ref|Unable to create '.*\.lock'/;
+/** How long a lock-contended mutation keeps retrying before it reports git's error. */
+const LOCK_RETRY_DEADLINE_MS = 60_000;
+const LOCK_RETRY_MIN_PAUSE_MS = 50;
+/** WHY jittered: parallel writers that collided once must not retry in lockstep. */
+const LOCK_RETRY_PAUSE_JITTER_MS = 250;
+
+/**
+ * Every query (not `commitOnlyFile`, which reports what happened) is best-effort and answers `undefined` rather than throwing: git may be
  * missing, the directory may not be a repository, and the setting may simply be unset.
  * Bash swallows all three the same way (`2>/dev/null || true`), and the callers have a
  * defined behavior for "unknown" in each case.
@@ -51,5 +72,87 @@ export class Git {
         } catch {
             return undefined;
         }
+    }
+
+    /**
+     * Commits exactly `filePath` (its current content) on top of HEAD of the repository that
+     * holds it, leaving the user's index as it was for every other path: other staged and
+     * unstaged changes stay where they were. Hooks run normally.
+     *
+     * HOW: `git commit --only -- <path>` builds the commit from HEAD plus that one path in a
+     * temporary index, then updates the real index entry for that path alone. An untracked
+     * file is first marked intent-to-add (`add -N`), the only way `--only` can name it.
+     *
+     * WHY-NOT a scratch `GIT_INDEX_FILE` seeded with `read-tree HEAD` + plain `commit`: the
+     * scratch tree is taken from HEAD one or more processes before `commit` picks its parent,
+     * so a commit landing in between (another agent's) is silently reverted by ours. `--only`
+     * reads HEAD once, in the committing process, and `update-ref` refuses a moved HEAD.
+     */
+    static commitOnlyFile(filePath: string, message: string): SingleFileCommitResult {
+        const physicalPath = realpathSync(filePath);
+        const repoRoot = Git.repoRoot(dirname(physicalPath));
+        if (repoRoot === undefined) {
+            return { kind: "not-a-repo" };
+        }
+        const pathInRepo = relative(repoRoot, physicalPath);
+        const tracked = Git.run(["ls-files", "--error-unmatch", "--", pathInRepo], repoRoot).ok;
+        if (!tracked) {
+            const marked = Git.runRetryingOnLock(["add", "--intent-to-add", "--", pathInRepo], repoRoot);
+            if (!marked.ok) {
+                return { kind: "failed", detail: marked.detail };
+            }
+        } else if (Git.run(["diff", "--quiet", "HEAD", "--", pathInRepo], repoRoot).ok) {
+            // WHY only for a tracked file: `diff` does not see an untracked one, it reads as clean.
+            // A tracked file in an unborn branch fails this `diff` (no HEAD) and is committed.
+            return { kind: "unchanged" };
+        }
+        const committed = Git.runRetryingOnLock(
+            ["commit", "--quiet", "--only", "-m", message, "--", pathInRepo],
+            repoRoot,
+        );
+        return committed.ok ? { kind: "committed" } : { kind: "failed", detail: committed.detail };
+    }
+
+    /** `run`, retried with a short jittered pause while git reports lock contention (`LOCK_CONTENTION`). */
+    private static runRetryingOnLock(
+        args: readonly string[],
+        cwd: string,
+    ): { readonly ok: boolean; readonly detail: string } {
+        const deadline = Date.now() + LOCK_RETRY_DEADLINE_MS;
+        for (;;) {
+            const result = Git.run(args, cwd);
+            if (result.ok || !LOCK_CONTENTION.test(result.detail) || Date.now() >= deadline) {
+                return result;
+            }
+            Git.pause(LOCK_RETRY_MIN_PAUSE_MS + Math.random() * LOCK_RETRY_PAUSE_JITTER_MS);
+        }
+    }
+
+    /** A blocking pause: the CLI entrypoint is synchronous. */
+    private static pause(milliseconds: number): void {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+    }
+
+    /**
+     * One git invocation whose failure matters: `ok` plus git's combined output (hooks write to
+     * either stream) as one trimmed text.
+     *
+     * WHY output is captured, never inherited: `create` prints JSON on stdout, which a hook's
+     * chatter must not corrupt.
+     */
+    private static run(
+        args: readonly string[],
+        cwd: string,
+    ): { readonly ok: boolean; readonly detail: string } {
+        const result = spawnSync(GIT_BINARY, args, {
+            cwd,
+            encoding: OUTPUT_ENCODING,
+            stdio: ["ignore", "pipe", "pipe"],
+        });
+        const detail = [result.stderr, result.stdout, result.error?.message]
+            .filter((text): text is string => typeof text === "string" && text.trim() !== "")
+            .map((text) => text.trim())
+            .join("\n");
+        return { ok: result.status === 0, detail };
     }
 }

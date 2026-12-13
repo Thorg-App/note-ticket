@@ -9,6 +9,10 @@ import { ProcessTerminal, type Terminal } from "./terminal.js";
 /** Bash omits the `assignee:` line entirely when `git config user.name` says nothing. */
 const NO_ASSIGNEE = "";
 
+/** Optional env var: the text every ticket commit message starts with. */
+export const TICKET_COMMIT_PREFIX_ENV = "TICKET_COMMIT_PREFIX";
+const NO_COMMIT_PREFIX = "";
+
 /**
  * What a command needs from the ambient process, beyond its arguments and the tickets
  * directory: the invoked program name (usage text), the clock, the two sources of freshly
@@ -30,6 +34,8 @@ export class CommandEnvironment {
         readonly terminal: Terminal = new ProcessTerminal(),
         /** WHY a function: `help` must not fail in a deleted directory, and only `create` asks. */
         readonly workingDirectory: () => string = () => process.cwd(),
+        /** Starts every ticket commit message (`commit_ticket_changes`), e.g. `[mechanic-7] `. */
+        readonly ticketCommitPrefix: string = NO_COMMIT_PREFIX,
     ) {}
 
     static forProcess(): CommandEnvironment {
@@ -37,6 +43,10 @@ export class CommandEnvironment {
             ProgramName.invoked(),
             new SystemClock(),
             CounterTicketIdSource.forEnvironment(process.env, (warning) => process.stderr.write(`Warning: ${warning}${LINE_SEPARATOR}`)),
+            undefined,
+            undefined,
+            undefined,
+            process.env[TICKET_COMMIT_PREFIX_ENV] ?? NO_COMMIT_PREFIX,
         );
     }
 }

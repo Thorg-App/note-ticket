@@ -2,6 +2,7 @@ import { FileSystemError } from "../core/file-system-error.js";
 import { TicketConfigError } from "../core/ticket-config.js";
 import { CorruptTicketFileError } from "../core/ticket-file-error.js";
 import type { TicketStore } from "../core/ticket-store.js";
+import { TicketStoreRules } from "../core/ticket-store-rules.js";
 import { BrokenPipe } from "./broken-pipe.js";
 import { CliError } from "./cli-error.js";
 import { CommandEnvironment } from "./command-environment.js";
@@ -18,6 +19,7 @@ import { LsCommand } from "./commands/ls.js";
 import { ProfileCommand } from "./commands/profile.js";
 import { QueryCommand } from "./commands/query.js";
 import { ReadyCommand } from "./commands/ready.js";
+import { SetCommand } from "./commands/set.js";
 import { ShowCommand } from "./commands/show.js";
 import { STATUS_WRAPPERS, StatusCommand, type StatusWrapper } from "./commands/status.js";
 import { UndepCommand } from "./commands/undep.js";
@@ -99,6 +101,8 @@ class Cli {
                 return Cli.setStatus(args, environment, STATUS_WRAPPERS.reopen);
             case "profile":
                 return ProfileCommand.run(StoreResolver.forWriteCommand(), args, environment);
+            case "set":
+                return SetCommand.run(StoreResolver.forWriteCommand(), args, environment);
             // No arguments: the whole tickets directory is the subject. Extra words are
             // ignored, as every other command here ignores what it does not recognise.
             case "auto-close-epics":
@@ -132,7 +136,8 @@ class Cli {
      */
     private static read(args: readonly string[], body: ReadCommandBody): number {
         const store = StoreResolver.forReadCommand();
-        process.stdout.write(body(store, ListOptions.parse(args)));
+        const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
+        process.stdout.write(body(store, ListOptions.parse(args, rules.declaredFieldNames)));
         return ExitCode.SUCCESS;
     }
 

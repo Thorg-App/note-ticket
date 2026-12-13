@@ -14,6 +14,13 @@ export class ExitCode {
     /** Every usage error: bash `return 1` for all of them. */
     static readonly FAILURE = 1;
 
+    /**
+     * The ticket change was written, but `commit_ticket_changes` could not commit it (a hook
+     * refused, the file is git-ignored, ...). Distinct from FAILURE because the write happened:
+     * a caller MUST NOT retry the command, only the commit.
+     */
+    static readonly TICKET_COMMIT_FAILED = 3;
+
     /** The shell's code for a command that is not on PATH, which is what bash produced. */
     static readonly COMMAND_NOT_FOUND = 127;
 

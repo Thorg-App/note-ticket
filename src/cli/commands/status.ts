@@ -8,10 +8,11 @@ import {
     VALID_TICKET_STATUSES,
 } from "../../core/ticket.js";
 import type { TicketStore } from "../../core/ticket-store.js";
+import { TicketStoreRules } from "../../core/ticket-store-rules.js";
 import { ChoiceArgument } from "../choice-argument.js";
 import { CliError, UsageError } from "../cli-error.js";
 import type { CommandEnvironment } from "../command-environment.js";
-import { ExitCode } from "../exit-codes.js";
+import { TicketChangeCommit } from "../ticket-change-commit.js";
 import { TicketLookup } from "../ticket-lookup.js";
 import { LINE_SEPARATOR } from "../../core/text.js";
 
@@ -71,12 +72,8 @@ export class StatusCommand {
                 `Valid statuses: ${TicketStatusArgument.list}`,
             ]);
         }
-        return StatusCommand.apply(
-            store,
-            args[0] as string,
-            TicketStatusArgument.parsed(args[1] as string),
-            environment,
-        );
+        const status = TicketStatusArgument.parsed(args[1] as string);
+        return StatusCommand.apply(store, args[0] as string, status, environment, `status ${status}`);
     }
 
     static runWrapper(
@@ -88,7 +85,7 @@ export class StatusCommand {
         if (args.length < 1) {
             throw new UsageError([`Usage: ${environment.programName} ${wrapper.command} <id>`]);
         }
-        return StatusCommand.apply(store, args[0] as string, wrapper.status, environment);
+        return StatusCommand.apply(store, args[0] as string, wrapper.status, environment, wrapper.command);
     }
 
     /**
@@ -107,10 +104,15 @@ export class StatusCommand {
         search: string,
         status: TicketStatus,
         environment: CommandEnvironment,
+        /** What the ticket commit message (`commit_ticket_changes`) says was done. */
+        commitAction: string,
     ): number {
+        // Read before the write, so a broken config fails with nothing changed.
+        const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
         const ticket = TicketLookup.byId(store.loadAll(), search);
-        store.save(StatusUpdate.applied(ticket, status, environment.clock.nowIso()));
+        const updated = StatusUpdate.applied(ticket, status, environment.clock.nowIso());
+        store.save(updated);
         process.stdout.write(`Updated ${ticket.id} -> ${status}${LINE_SEPARATOR}`);
-        return ExitCode.SUCCESS;
+        return TicketChangeCommit.after(rules, updated, commitAction, environment);
     }
 }

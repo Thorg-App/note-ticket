@@ -23,6 +23,7 @@ def _start_fake_counter(context, status, body):
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
+            server.claims += 1
             self.rfile.read(int(self.headers.get('Content-Length', 0)))
             payload = body.encode()
             self.send_response(status)
@@ -35,6 +36,7 @@ def _start_fake_counter(context, status, body):
             pass
 
     server = HTTPServer(('127.0.0.1', 0), Handler)
+    server.claims = 0
     threading.Thread(target=server.serve_forever, daemon=True).start()
     context.fake_id_counter = server
     os.environ[TICKET_ID_COUNTER_URL_ENV] = f'http://127.0.0.1:{server.server_address[1]}/'
@@ -60,3 +62,9 @@ def step_created_id_is(context, expected):
 def step_created_id_is_random(context):
     actual = json.loads(context.stdout)['id']
     assert RANDOM_TICKET_ID.match(actual), f"created id [{actual}] is not tid_<14 chars of [a-z0-9]>_e"
+
+
+@then(r'the ticket id counter should have been asked (?P<count>\d+) times?')
+def step_counter_asked(context, count):
+    actual = context.fake_id_counter.claims
+    assert actual == int(count), f"counter asked [{actual}] times, expected [{count}]"

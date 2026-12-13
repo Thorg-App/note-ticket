@@ -16,6 +16,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `ticket.ts` — `Ticket` entity: typed field accessors, immutable `withField`/`withoutField`, `toJsonRecord()` (the `query` payload), `TicketField` (the on-disk key names, one place), `TicketStatus` (the union of statuses this CLI WRITES — `Ticket.status` stays `string` because disk text is arbitrary; text becomes a `TicketStatus` only via `TicketStatusArgument.parsed`; `TicketStatus` = built-ins | branded `CustomTicketStatus`)
 - `ticket-store.ts` — `TicketsDirectory.resolve()` (shared-store config first, else git root) and `TicketStore` (discovery/load/save); `collectFiles()` is the single source of truth for "what is a ticket file"
 - `ticket-config.ts` — `TicketConfig.sharedStoreRoot()`: walks cwd up to `/`, the TOPMOST `<dir>/.config/ticket/ticket_config.json` with `use_this_repo_tickets_for_all_subdirectories: true` wins. Directories, not git, because git cannot see the superproject from a submodule's worktree. A broken config throws `TicketConfigError` (adopted into `CliError` by `main.ts`), never skipped
+- `ticket-store-rules.ts` — `TicketStoreRules.forStoreRoot()`: the store root's config rules (`fields`, `tags_required`, `default_assignee_from_git`, `commit_ticket_changes`); absent keys = `NONE` = old behavior
 - `created-from-dir.ts` — `CreatedFromDir.of()`: `create`'s `created_from_dir` (cwd relative to the store root, POSIX, `.` at root, absolute when outside); both paths realpath'd
 - `id.ts` — `TicketId.generate()`, `IdResolver` (exact beats partial, ambiguity is an error)
 - `ticket-id-counter.ts` — `CounterTicketIdSource`: `create`'s id rule (counter `tid_<N>_e`, else random `TicketId.generate()` + a warning callback; `TICKET_ID_COUNTER_URL`). Tests MUST NOT reach the real counter: the Makefile and BDD harness set the variable empty
@@ -24,7 +25,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `file-system-error.ts` — `FileSystemError.guarding(operation, path, body)`: the ONE place an OS-level failure (EACCES, EROFS, ENOSPC, …) becomes a one-line message naming the path the USER knows, not `save`'s scratch file. Anything without an errno is rethrown so a defect keeps its stack trace. Every `node:fs` call in `ticket-store.ts` goes through it
 - `custom-ticket-status.ts` — `CustomTicketStatus` (user-named status like `p2`) + `CustomTicketStatusParser` (the ONE validation rule). No behavior of its own: `DepGraph` treats only `open`/`in_progress` as active
 - `clock.ts` — `Clock`/`SystemClock`/`FixedClock`: bash `_iso_date`'s `%Y-%m-%dT%H:%M:%SZ`, injected so written bytes are testable
-- `git.ts` — the only place git is invoked: repo root (for `TicketsDirectory`) and `user.name` (`create`'s default assignee); every probe answers `undefined` rather than throwing
+- `git.ts` — the only place git is invoked: repo root, `user.name` (probes answer `undefined`, never throw), and `commitOnlyFile` (one file via `git commit --only`, every other index entry untouched)
 - `slug.ts` — title → filename, collision suffixes
 - `text.ts` — `LINE_SEPARATOR`; import it rather than re-declaring `"\n"` in a seventh module
 - `dep-graph.ts` — `DepGraph`: ready/blocked, completed epics, cycles, dependency-tree layout rows. `ready` excludes `type: epic` (divergence #23); `completedEpics()` is one round of "epic with >=1 dep, all closed"
@@ -51,6 +52,8 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `commands/add-note.ts` — the ONLY write that APPENDS bytes (`TicketStore.appendTo`) instead of rewriting through `save`, because bash used `>>` and a rename would replace a symlinked ticket with a regular file. The note layout is core's `ticket-note.ts`; `NoteText` is the argument/stdin/TTY choice
 - `row-limit.ts` — `closed`'s `--limit=`; a plain count only (bash forwarded it to `head -n`)
 - `jq.ts` — spawns the external `jq` for `query <filter>`; jq stays a real dependency, never reimplemented
+- `ticket-change-commit.ts` — `commit_ticket_changes` after `create`/`set`/status commands; a failed commit warns and exits `ExitCode.TICKET_COMMIT_FAILED`
+- `declared-field-flag.ts` — `--<field>` spelling of declared fields and the one-line value rule (create, `set`, list filters)
 - `cli-error.ts` — `CliError`; `main.ts` renders it (and core's `CorruptTicketFileError`) as `Error: <message>`, exit 1 (or the error's own `exitCode`). `UsageError` is the subclass for bash's un-prefixed `Usage: …` lines
 - `exit-codes.ts` — every exit code in one place, including `128 + signal` for a signalled child
 - `broken-pipe.ts` — node ignores SIGPIPE, so a closed stdout is turned into exit 141 here

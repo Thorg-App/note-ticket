@@ -36,6 +36,11 @@ export interface CreateOptions {
     readonly parent: string;
     /** Comma-separated, exactly as typed. */
     readonly tags: string;
+    /**
+     * Values of the store's declared fields (`TicketStoreRules`), name -> raw value, in the
+     * order they are written. An empty value writes no line.
+     */
+    readonly declaredFieldValues: ReadonlyMap<string, string>;
 }
 
 /**
@@ -55,6 +60,7 @@ export class CreateOptionsDefaults {
             externalRef: input.externalRef ?? "",
             parent: input.parent ?? "",
             tags: input.tags ?? "",
+            declaredFieldValues: input.declaredFieldValues ?? new Map(),
         };
     }
 }
@@ -110,6 +116,10 @@ export class NewTicketDocument {
         NewTicketDocument.pushIfPresent(entries, TicketField.EXTERNAL_REF, options.externalRef);
         NewTicketDocument.pushIfPresent(entries, TicketField.PARENT, facts.parentId);
         NewTicketDocument.pushIfPresent(entries, TicketField.CREATED_FROM_DIR, facts.createdFromDir);
+        // Declared fields: after every built-in optional line, right before `tags`.
+        for (const [name, value] of options.declaredFieldValues) {
+            NewTicketDocument.pushIfPresent(entries, name, value);
+        }
         // `tags` is ALWAYS written (empty array when none), so every fresh ticket carries the
         // field ready to be hand-edited — divergence #22 from bash, which omitted it when empty.
         entries.push({ key: TicketField.TAGS, rawValue: NewTicketDocument.tagsValue(options.tags) });

@@ -98,6 +98,54 @@ Many worktrees may write to the shared store at once. Each write is atomic per f
 is no locking across processes, exactly as within one repo: two edits of the same ticket at the
 same moment keep the last one.
 
+## Store rules: declared fields, required tags, ticket commits
+
+The config of the directory that holds `_tickets` — the shared-store config that won, else
+`<git-repo-root>/.config/ticket/ticket_config.json` — may also set these keys (all optional).
+Without them every command behaves as described elsewhere on this page.
+
+```json
+{
+  "use_this_repo_tickets_for_all_subdirectories": true,
+  "fields": [{"name": "leader"}, {"name": "mechanic", "required": true}],
+  "default_assignee_from_git": false,
+  "tags_required": true,
+  "commit_ticket_changes": true
+}
+```
+
+- `fields`: extra frontmatter keys. `name` MUST match `[a-z][a-z0-9_]*` and MUST NOT be a
+  built-in key or flag word (`id`, `title`, `status`, `deps`, `links`, `created_iso`,
+  `status_updated_iso`, `closed_iso`, `type`, `priority`, `assignee`, `external-ref`, `parent`,
+  `created_from_dir`, `tags`, `profile`, `full_path`, `description`, `design`, `acceptance`,
+  `tag`, `limit`). `required` defaults to `false`. Values are free one-line strings.
+  - `create --<name> <value>` writes the line, in config order right before `tags`. An empty value writes no line.
+    Without a declaration `--<name>` stays `Unknown option: --<name>`.
+  - `set <id> <name> [<value>]` sets the field; no value (or `""`) removes the line. `set` also
+    accepts `assignee`. Any other field fails and lists the settable ones.
+  - `ls`, `ready`, `blocked`, `closed` take `--<name>=X` or `--<name> X`: exact match, ANDed
+    with `-a`/`-T`, like those flags.
+  - A required field missing on `create` fails (exit 1, nothing written, no id claimed):
+    `Error: this ticket store requires mechanic: pass --mechanic <value> (set in <config>)`.
+- `tags_required` (default `false`): `create` without non-empty `--tags` fails the same way:
+  `Error: this ticket store requires tags: pass --tags a,b (set in <config>)`.
+- `default_assignee_from_git` (default `true`): `false` makes `create` without `-a` write no `assignee` line.
+- `commit_ticket_changes` (default `false`): after `create`, `set`, `start`, `close`, `reopen`
+  and `status` succeed, the ONE ticket file is committed in the git repo that holds it. Your
+  index is left alone: other staged files stay staged and uncommitted, unstaged changes stay
+  unstaged. Hooks run. The message is `$TICKET_COMMIT_PREFIX` (optional env var, e.g.
+  `[mechanic-7] `) followed by `ticket: <action> <id> "<title>"`, where `<action>` is `create`,
+  `set <field>=<value>`, `start`, `close`, `reopen` or `status <status>`. No change, no commit. While another git process holds the index or HEAD lock (parallel
+  writers), the commit retries for up to 60 s.
+  - The commit fails (a hook refuses, the file is git-ignored, ...): the ticket change stays
+    written, a `Warning: ...` with git's output goes to stderr, and the exit code is **3**.
+  - The ticket is not in a git repo: a warning, no commit, exit 0.
+  - `add-note` and `edit` do not commit.
+- A bad rule (wrong type, bad or reserved field name, a field declared twice) fails every
+  command with `Error: ticket config <path> …`, like a broken shared-store flag. Help still prints.
+
+`ticket help` and `ticket --help-full-cli` list the store's rules under the tickets directory.
+
 ## Where a ticket was created
 
 `create` records `created_from_dir`: the directory it ran from, relative to the directory that

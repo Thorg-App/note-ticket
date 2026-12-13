@@ -15,8 +15,11 @@ import type { Ticket, TicketStatus } from "../core/ticket.js";
  *
  * Values are written RAW, exactly as the CLI writes its flags: `tags` is a comma-separated
  * string, and `priority`/`type` are not validated.
+ *
+ * WHY no config-declared fields (`create --<field>` in the CLI): the library applies no store
+ * rules, so it would write unvalidated keys. Add them with `Ticket.withField` + `save`.
  */
-export type NewTicketInput = Partial<CreateOptions>;
+export type NewTicketInput = Partial<Omit<CreateOptions, "declaredFieldValues">>;
 
 /**
  * Manages the tickets of one tickets directory (by default the one the CLI resolves — see

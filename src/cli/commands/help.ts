@@ -129,6 +129,9 @@ or move it into any non-hidden subfolder.
   status <id> <status>     Update status (open|in_progress|closed|punted), or a custom
                            name like p2 that ready/blocked never pick up
   profile <id> <profile>   Set processing profile (standard|higher)
+  set <id> <field> [value] Set assignee or a field the store's ticket_config.json declares
+                           ("fields"); no value removes it. Declared fields also take
+                           create --<field> <value> and ls|ready|blocked|closed --<field>=X
   auto-close-epics         Close every epic whose dependencies are all closed
   dep <id> <dep-id>        Add dependency (id depends on dep-id)
   dep tree [--full] <id>   Show dependency tree (--full disables dedup)

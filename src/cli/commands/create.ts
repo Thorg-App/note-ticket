@@ -8,20 +8,29 @@ import {
 import { Slug } from "../../core/slug.js";
 import { Ticket } from "../../core/ticket.js";
 import type { TicketStore } from "../../core/ticket-store.js";
+import { TicketStoreRules } from "../../core/ticket-store-rules.js";
 import { CliError, UsageError } from "../cli-error.js";
 import type { CommandEnvironment } from "../command-environment.js";
-import { ExitCode } from "../exit-codes.js";
+import { DeclaredFieldFlag } from "../declared-field-flag.js";
+import { TicketChangeCommit } from "../ticket-change-commit.js";
 import { TicketLookup } from "../ticket-lookup.js";
 import { LINE_SEPARATOR } from "../../core/text.js";
 
 /** Bash `-*)` arm: any argument starting with a hyphen that is not a known flag. */
 const OPTION_PREFIX = "-";
 const UNKNOWN_OPTION_MESSAGE = "Unknown option: ";
+/** An empty assignee writes no `assignee:` line. */
+const NO_ASSIGNEE = "";
+/** What the ticket commit message says `create` did. */
+const CREATE_ACTION = "create";
 
 type MutableCreateOptions = { -readonly [K in keyof CreateOptions]: CreateOptions[K] };
 
+/** The `-d`-style options: every field except the declared ones, which have no fixed flag. */
+type BuiltInOptionKey = Exclude<keyof CreateOptions, "declaredFieldValues">;
+
 /** Flag spellings bash accepts, each taking the next argument as its value. */
-const VALUE_FLAGS: ReadonlyMap<string, keyof CreateOptions> = new Map([
+const VALUE_FLAGS: ReadonlyMap<string, BuiltInOptionKey> = new Map([
     ["-d", "description"],
     ["--description", "description"],
     ["--design", "design"],
@@ -46,18 +55,25 @@ export class CreateOptionsParser {
      *   `./ticket: line 308: $2: unbound variable`, which names a line of the script and
      *   tells the user nothing. Same exit code 1, actionable message.
      */
-    static parse(args: readonly string[]): CreateOptions {
+    static parse(args: readonly string[], declaredFieldNames: readonly string[] = []): CreateOptions {
         const options: MutableCreateOptions = CreateOptionsDefaults.resolved({});
+        const declaredFlags = new Map(declaredFieldNames.map((name) => [DeclaredFieldFlag.of(name), name]));
+        const declaredValues = new Map<string, string>();
         let index = 0;
         while (index < args.length) {
             const arg = args[index] as string;
             const flag = VALUE_FLAGS.get(arg);
-            if (flag !== undefined) {
+            const declaredName = declaredFlags.get(arg);
+            if (flag !== undefined || declaredName !== undefined) {
                 const value = args[index + 1];
                 if (value === undefined) {
                     throw new CliError(`option '${arg}' requires a value`);
                 }
-                options[flag] = value;
+                if (flag !== undefined) {
+                    options[flag] = value;
+                } else {
+                    declaredValues.set(declaredName as string, DeclaredFieldFlag.writableValue(arg, value));
+                }
                 index += 2;
                 continue;
             }
@@ -68,6 +84,10 @@ export class CreateOptionsParser {
             options.title = arg;
             index += 1;
         }
+        // Config order, not argument order: the file layout must not depend on how flags were typed.
+        options.declaredFieldValues = new Map(
+            declaredFieldNames.filter((name) => declaredValues.has(name)).map((name) => [name, declaredValues.get(name) as string]),
+        );
         return options;
     }
 }
@@ -78,7 +98,10 @@ export class CreateOptionsParser {
  */
 export class CreateCommand {
     static run(store: TicketStore, args: readonly string[], environment: CommandEnvironment): number {
-        const options = CreateOptionsParser.parse(args);
+        const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
+        const options = CreateOptionsParser.parse(args, rules.declaredFieldNames);
+        // WHY before the id: a refused ticket must not claim a number from the counter.
+        CreateCommand.requireStoreRules(rules, options);
         // WHY the parent first: an unresolvable parent must fail before an id is claimed from
         // the counter (a remote write and up to a few seconds of waiting).
         const parentId = CreateCommand.parentId(store, options.parent);
@@ -86,7 +109,7 @@ export class CreateCommand {
             id: environment.newTicketId(),
             now: environment.clock.nowIso(),
             parentId,
-            assignee: options.assignee ?? environment.defaultAssignee(),
+            assignee: options.assignee ?? (rules.defaultAssigneeFromGit ? environment.defaultAssignee() : NO_ASSIGNEE),
             createdFromDir: CreatedFromDir.of(store.storeRoot, environment.workingDirectory()),
         };
         const title = NewTicketDocument.titleOf(options);
@@ -94,7 +117,17 @@ export class CreateCommand {
         const ticket = new Ticket(store.pathForNewTicket(filename), NewTicketDocument.of(options, facts));
         store.save(ticket);
         process.stdout.write(`${ticket.toJsonText()}${LINE_SEPARATOR}`);
-        return ExitCode.SUCCESS;
+        return TicketChangeCommit.after(rules, ticket, CREATE_ACTION, environment);
+    }
+
+    /** @throws CliError naming the missing flag and the config that requires it — nothing is written. */
+    private static requireStoreRules(rules: TicketStoreRules, options: CreateOptions): void {
+        const missing = rules.missingOnCreate(options.tags, options.declaredFieldValues);
+        if (missing !== undefined) {
+            throw new CliError(
+                `this ticket store requires ${missing.what}: pass ${missing.flagUsage} (set in ${rules.configPath})`,
+            );
+        }
     }
 
     /**

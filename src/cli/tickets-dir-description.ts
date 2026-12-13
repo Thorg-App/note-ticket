@@ -5,6 +5,8 @@ import { FileSystemError } from "../core/file-system-error.js";
 import { LINE_SEPARATOR } from "../core/text.js";
 import { SHARED_STORE_FLAG, TICKET_CONFIG_RELATIVE_PATH, TicketConfigError } from "../core/ticket-config.js";
 import { TicketsDirectory } from "../core/ticket-store.js";
+import { TicketStoreRules } from "../core/ticket-store-rules.js";
+import { ExitCode } from "./exit-codes.js";
 
 const LABEL = "Tickets dir for this cwd:";
 
@@ -55,6 +57,36 @@ export class TicketsDirDescription {
         if (!existsSync(resolution.path)) {
             lines.push("  It does not exist yet: `create` makes it; other commands fail until then.");
         }
+        lines.push(...TicketsDirDescription.storeRules(TicketStoreRules.forStoreRoot(dirname(resolution.path))));
         return lines.join(LINE_SEPARATOR);
+    }
+
+    /** What the store's config changes about the commands; nothing when it changes nothing. */
+    private static storeRules(rules: TicketStoreRules): readonly string[] {
+        if (!rules.changesDefaults) {
+            return [];
+        }
+        const lines = [`  Store rules from ${rules.configPath}:`];
+        if (rules.declaredFields.length > 0) {
+            const fields = rules.declaredFields.map((field) => (field.required ? `${field.name} (required)` : field.name));
+            lines.push(
+                `    Declared fields: ${fields.join(", ")}. Set with \`create --<field> <value>\` or ` +
+                    "`set <id> <field> [<value>]` (no value removes it); filter with " +
+                    "`ls|ready|blocked|closed --<field>=X`.",
+            );
+        }
+        if (rules.tagsRequired) {
+            lines.push("    Tags are required: `create` fails without `--tags a,b`.");
+        }
+        if (!rules.defaultAssigneeFromGit) {
+            lines.push("    No default assignee: `create` writes `assignee` only when `-a` is given.");
+        }
+        if (rules.commitTicketChanges) {
+            lines.push(
+                "    Ticket changes are committed: create, set and start/close/reopen/status commit the one " +
+                    `ticket file (message prefix from $TICKET_COMMIT_PREFIX). A failed commit warns and exits ${ExitCode.TICKET_COMMIT_FAILED}.`,
+            );
+        }
+        return lines;
     }
 }

@@ -3,6 +3,13 @@
 ## [Unreleased]
 
 ### Added
+- Store rules in `ticket_config.json` (the config of the directory holding `_tickets`), all optional; without them nothing changes:
+  - `fields`: declared frontmatter fields. `create --<field> <value>` writes them (config order, before `tags`), `required: true` makes `create` refuse a ticket without one, and `ls`/`ready`/`blocked`/`closed` filter with `--<field>=X` / `--<field> X`.
+  - `tags_required`: `create` refuses a ticket without `--tags` (exit 1, nothing written, no id claimed).
+  - `default_assignee_from_git: false`: `create` without `-a` writes no `assignee`.
+  - `commit_ticket_changes`: `create`, `set` and the status commands commit the one ticket file, leaving the rest of the index alone. `TICKET_COMMIT_PREFIX` starts the message. Parallel writers that contend for git's lock retry for up to 60 s. A failed commit keeps the change, warns and exits 3.
+  - `ticket help` / `--help-full-cli` list the rules of the current store.
+- New `set <id> <field> [<value>]` command: sets `assignee` or a declared field; no value removes it.
 - `ticket --help-full-cli`: the complete reference of every command and flag (the former `ticket help` text), plus the same `query`, ticket-anatomy and tickets-directory sections as the new short `ticket help`.
 - `TicketsDirectory.resolve()` now reports `sharedStoreConfig` (the config file that chose the store) on a `resolved` result; absent when the git root did.
 - Shared-store config: `<dir>/.config/ticket/ticket_config.json` with `{"use_this_repo_tickets_for_all_subdirectories": true}` makes every command run anywhere below `<dir>` — nested repos, submodules and their worktrees included — use ONE store, `<dir>/_tickets`. The topmost such directory wins; no git repo is needed when a config applies. A config that cannot be read or understood fails every command with a message naming it, instead of being skipped. `FileTicketManager.forRepository` resolves the same way and throws the new `TicketConfigError` for a broken config.

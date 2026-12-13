@@ -33,11 +33,13 @@ const FIX_HINT =
  * Core has no CLI knowledge; the CLI adopts this into its `Error: ` line.
  */
 export class TicketConfigError extends Error {
+    /** @param fixHint how to fix THIS problem; the default suits a file that is not a usable JSON object. */
     constructor(
         readonly configPath: string,
         problem: string,
+        fixHint: string = FIX_HINT,
     ) {
-        super(`ticket config ${configPath} ${problem}. ${FIX_HINT}`);
+        super(`ticket config ${configPath} ${problem}. ${fixHint}`);
         // WHY spelled out rather than `new.target.name`: the bundler renames classes.
         this.name = "TicketConfigError";
     }
@@ -111,6 +113,17 @@ export class TicketConfig {
         return text !== undefined && TicketConfig.parsedFlag(configPath, text);
     }
 
+    /**
+     * One config file's JSON object; `undefined` when the file does not exist.
+     *
+     * @throws TicketConfigError when the text is not a JSON object.
+     * @throws FileSystemError when the OS refuses to read it.
+     */
+    static objectIfPresent(configPath: string): Record<string, unknown> | undefined {
+        const text = TicketConfig.readIfPresent(configPath);
+        return text === undefined ? undefined : TicketConfig.parsedObject(configPath, text);
+    }
+
     /** WHY read-and-catch rather than `existsSync` first: `existsSync` answers `false` for EACCES too. */
     private static readIfPresent(configPath: string): string | undefined {
         return FileSystemError.guarding("read", configPath, () => {
@@ -125,7 +138,7 @@ export class TicketConfig {
         });
     }
 
-    private static parsedObject(configPath: string, text: string): Record<string, unknown> {
+    static parsedObject(configPath: string, text: string): Record<string, unknown> {
         let parsed: unknown;
         try {
             parsed = JSON.parse(text.replace(LEADING_BYTE_ORDER_MARK, ""));

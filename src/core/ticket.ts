@@ -101,7 +101,7 @@ export class TicketField {
 }
 
 /** Key `query` appends after the frontmatter fields. */
-const JSON_KEY_FULL_PATH = "full_path";
+export const JSON_KEY_FULL_PATH = "full_path";
 
 /**
  * One ticket file, in memory.
