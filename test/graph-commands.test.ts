@@ -226,7 +226,7 @@ describe("TicketLookup", () => {
     });
 
     it("resolves a partial id", () => {
-        assert.equal(TicketLookup.byId(tickets, "1234").title, "Long");
+        assert.equal(TicketLookup.byId(tickets, "c-1234").title, "Long");
     });
 
     it("trims the search", () => {

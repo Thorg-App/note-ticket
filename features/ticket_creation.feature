@@ -47,7 +47,7 @@ Feature: Ticket Creation
   # would make "what the user typed" and "the full id" the same string and assert nothing.
   Scenario: Create a ticket with parent given as a partial id
     Given a ticket exists with ID "parent-001" and title "Parent ticket"
-    When I run "ticket create 'Child ticket' --parent 001"
+    When I run "ticket create 'Child ticket' --parent t-001"
     Then the command should succeed
     And the created ticket should have field "parent" with value "parent-001"
 

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { FixedClock } from "../src/core/clock.js";
 import { CustomTicketStatusParser } from "../src/core/custom-ticket-status.js";
-import { FileTicketManager } from "../src/lib/file-ticket-manager.js";
+import { TICKET_ID_COUNTER_URL_ENV } from "../src/core/ticket-id-counter.js";
+import { FileTicketManager, TICKET_ID_COUNTER_WARNING_TYPE } from "../src/lib/file-ticket-manager.js";
 import { AmbiguousTicketIdError, TicketNotFoundError } from "../src/lib/ticket-manager-error.js";
 
 const NOW = "2026-08-02T12:00:00Z";
@@ -14,6 +15,47 @@ const ID_A = "nid_aaaaaaaaaaaaaaaaaaaaaaaaa_e";
 const ID_B = "nid_bbbbbbbbbbbbbbbbbbbbbbbbb_e";
 
 let root: string;
+
+/** Port 1 refuses connections, so the counter claim fails at once without any network. */
+const UNREACHABLE_COUNTER_URL = "http://127.0.0.1:1/";
+
+/** A manager whose id source is the library DEFAULT (no `newTicketId` injected). */
+function defaultIdManager(): FileTicketManager {
+    return FileTicketManager.forDirectory(join(root, "_tickets"), { defaultAssignee: () => "" });
+}
+
+/** Runs `body` with `TICKET_ID_COUNTER_URL` set to `url`, restoring the previous value after. */
+function withCounterUrl<T>(url: string, body: () => T): T {
+    const previous = process.env[TICKET_ID_COUNTER_URL_ENV];
+    process.env[TICKET_ID_COUNTER_URL_ENV] = url;
+    try {
+        return body();
+    } finally {
+        if (previous === undefined) {
+            delete process.env[TICKET_ID_COUNTER_URL_ENV];
+        } else {
+            process.env[TICKET_ID_COUNTER_URL_ENV] = previous;
+        }
+    }
+}
+
+/** The counter-fallback warnings `body` emits; `process.emitWarning` delivers them on a later tick. */
+async function counterWarningsDuring(body: () => void): Promise<string[]> {
+    const warnings: string[] = [];
+    const listener = (warning: Error): void => {
+        if (warning.name === TICKET_ID_COUNTER_WARNING_TYPE) {
+            warnings.push(warning.message);
+        }
+    };
+    process.on("warning", listener);
+    try {
+        body();
+        await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+        process.off("warning", listener);
+    }
+    return warnings;
+}
 
 function managerOf(nextId: string = ID_A): FileTicketManager {
     return FileTicketManager.forDirectory(join(root, "_tickets"), {
@@ -56,10 +98,41 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true });
 });
 
+describe("FileTicketManager.get with a digit-only id", () => {
+    function writeTicketFile(filename: string, text: string): void {
+        const ticketsDir = managerOf().ticketsDir;
+        mkdirSync(ticketsDir, { recursive: true });
+        writeFileSync(join(ticketsDir, filename), text);
+    }
+
+    it("resolves the digits to tid_<digits>_e", () => {
+        writeTicketFile("seven.md", ticketFileOf("tid_7_e", "Seven"));
+        assert.equal(managerOf().get("7").id, "tid_7_e");
+    });
+
+    it("throws TicketNotFoundError rather than matching a substring", () => {
+        writeTicketFile("one-two-three.md", ticketFileOf("tid_123_e", "One two three"));
+        assert.throws(() => managerOf().get("12"), TicketNotFoundError);
+    });
+});
+
 describe("FileTicketManager.create", () => {
-    it("defaults to a random tid_ id, not the network counter", () => {
-        const manager = FileTicketManager.forDirectory(join(root, "_tickets"), { defaultAssignee: () => "" });
-        assert.match(manager.create({ title: "Default id" }).id, /^tid_[a-z0-9]{14}_e$/);
+    it("makes a random tid_ id, without a warning, when TICKET_ID_COUNTER_URL is empty", async () => {
+        const warnings = await counterWarningsDuring(() => {
+            withCounterUrl("", () => {
+                assert.match(defaultIdManager().create({ title: "Default id" }).id, /^tid_[a-z0-9]{14}_e$/);
+            });
+        });
+        assert.deepEqual(warnings, []);
+    });
+
+    // WHY an unreachable LOCAL url: it proves the default asks the counter without reaching
+    // the network (port 1 refuses the connection at once).
+    it("asks the counter at TICKET_ID_COUNTER_URL by default, warning when it is unavailable", async () => {
+        const warnings = await counterWarningsDuring(() => {
+            withCounterUrl(UNREACHABLE_COUNTER_URL, () => defaultIdManager().create({ title: "Counter id" }));
+        });
+        assert.match(warnings.join(""), /ticket id counter unavailable/);
     });
 
     it("writes the same bytes tk create writes, creating the directory", () => {

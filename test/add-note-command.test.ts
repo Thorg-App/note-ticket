@@ -169,7 +169,7 @@ describe("AddNoteCommand", () => {
     });
 
     it("reports the FULL id even when a partial one was given", () => {
-        assert.equal(added.run(["0001", "hi"]).stdout, `Note added to ${TICKET_ID}\n`);
+        assert.equal(added.run(["te-0001", "hi"]).stdout, `Note added to ${TICKET_ID}\n`);
     });
 
     it("writes the note to the file", () => {

@@ -47,7 +47,7 @@ Usage: ${cmd} <command> [args]
     }
 
     private static coreCommands(): string {
-        return `Commands (<id>: the full id or any unique substring of it):
+        return `Commands (<id>: full id, unique substring, or N alone for tid_N_e):
   create [title] [options]  Create a ticket. Prints JSON with id and full_path.
     -d, --description TEXT  Markdown body. MUST be self-contained: name files by repo-relative path.
                             Newlines: -d $'First line.\\n\\n- bullet'
@@ -94,7 +94,8 @@ strings (priority too: "1"), except [a, b] values (deps, links, tags), which are
   Login fails on an empty password.
 Body: markdown. add-note appends under '## Notes': a '**<UTC time>**' line, then the text.
 id: opaque unique string that create makes (tid_<number>_e; older or offline: tid_/nid_<random>_e).
-MUST NOT change; never invent one.
+MUST NOT change; never invent one. As an <id> argument, digits alone name tid_<digits>_e exactly
+(7 and 007 are tid_7_e; never a substring match).
 deps: ids this ticket waits on; each blocks it until closed. links: related ids; a link
 MUST be listed in both files. Status commands also set status_updated_iso (closed_iso on close).
 Optional keys: assignee, parent (an id), external-ref, created_from_dir, closed_iso, profile.

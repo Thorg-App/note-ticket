@@ -112,3 +112,62 @@ describe("IdResolver", () => {
         assert.equal(new IdResolver([]).resolve(ALPHA).kind, "not-found");
     });
 });
+
+/** Divergence #24: a digit-only search names the counter id `tid_<digits>_e` exactly. */
+describe("IdResolver with a digit-only search", () => {
+    const COUNTER_7 = "tid_7_e";
+    const COUNTER_17 = "tid_17_e";
+    const COUNTER_123 = "tid_123_e";
+    /** A random fallback id whose random part holds the digits `7` and `12`. */
+    const RANDOM_WITH_DIGITS = "tid_a7b12cdefghijk_e";
+    const LEGACY_WITH_DIGITS = "nid_7aaaaaaaaaaaaaaaaaaaaaa12_e";
+    const counterResolver = new IdResolver([
+        { id: COUNTER_7, path: "/t/7.md" },
+        { id: COUNTER_17, path: "/t/17.md" },
+        { id: COUNTER_123, path: "/t/123.md" },
+        { id: RANDOM_WITH_DIGITS, path: "/t/r.md" },
+        { id: LEGACY_WITH_DIGITS, path: "/t/n.md" },
+    ]);
+
+    function resolvedId(search: string): string | false {
+        const resolution = counterResolver.resolve(search);
+        return resolution.kind === "resolved" && resolution.candidate.id;
+    }
+
+    it("resolves the digits to tid_<digits>_e", () => {
+        assert.equal(resolvedId("7"), COUNTER_7);
+    });
+
+    it("trims surrounding whitespace before testing for digits", () => {
+        assert.equal(resolvedId(" 17\n"), COUNTER_17);
+    });
+
+    it("drops leading zeros", () => {
+        assert.equal(resolvedId("007"), COUNTER_7);
+    });
+
+    it("reports a miss as tid_<digits>_e not found, even when a substring would match", () => {
+        assert.deepEqual(counterResolver.resolve("12"), { kind: "not-found", search: "tid_12_e" });
+    });
+
+    it("keeps a lone zero as tid_0_e", () => {
+        assert.deepEqual(counterResolver.resolve("000"), { kind: "not-found", search: "tid_0_e" });
+    });
+
+    it("still prefers a ticket whose id is literally the digits", () => {
+        const withDigitId = new IdResolver([
+            { id: "7", path: "/t/digits.md" },
+            { id: COUNTER_7, path: "/t/7.md" },
+        ]);
+        const resolution = withDigitId.resolve("7");
+        assert.equal(resolution.kind === "resolved" && resolution.candidate.path, "/t/digits.md");
+    });
+
+    it("still resolves a partial with a non-digit to a random tid_ id", () => {
+        assert.equal(resolvedId("a7b"), RANDOM_WITH_DIGITS);
+    });
+
+    it("still resolves a partial with a non-digit to a legacy nid_ id", () => {
+        assert.equal(resolvedId("nid_7"), LEGACY_WITH_DIGITS);
+    });
+});

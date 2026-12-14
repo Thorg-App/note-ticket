@@ -4,15 +4,16 @@
  * into a thrown error is this facade's contract.
  */
 
-/** No ticket's id equals or contains the searched text. */
+/** No ticket matched under `IdResolver`'s rules. */
 export class TicketNotFoundError extends Error {
+    /** @param search the NORMALIZED search: trimmed, and `tid_<digits>_e` for a digit-only one. */
     constructor(readonly search: string) {
         super(`ticket '${search}' not found`);
         this.name = new.target.name;
     }
 }
 
-/** More than one ticket matched at the winning tier (exact, else substring). */
+/** More than one ticket matched at the winning tier of `IdResolver`'s rules. */
 export class AmbiguousTicketIdError extends Error {
     constructor(
         readonly search: string,

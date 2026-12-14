@@ -50,7 +50,7 @@ Feature: Nested Folders Under _tickets
   Scenario: Partial ID resolves a deeply nested ticket
     Given a ticket exists with ID "nest-0001" and title "Deep ticket"
     And I move ticket "nest-0001" to subfolder "a/b/c"
-    When I run "ticket show 0001"
+    When I run "ticket show st-0001"
     Then the command should succeed
     And the output should contain "id: nest-0001"
 

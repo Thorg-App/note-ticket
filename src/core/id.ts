@@ -11,9 +11,16 @@ const ID_SUFFIX = "_e";
 const ID_RANDOM_LENGTH = 14;
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const ALL_DIGITS = /^[0-9]+$/;
+/** Leading zeros of a digit search, keeping the last digit so `0` stays `0`. */
+const LEADING_ZEROS = /^0+(?=[0-9])/;
 
 /** Largest multiple of the alphabet size that fits in a byte, for rejection sampling. */
 const UNBIASED_BYTE_LIMIT = 256 - (256 % ID_ALPHABET.length);
+
+/** `tid_<digits>_e`; WHY text, not a number: a typed search past `Number.MAX_SAFE_INTEGER` must not be rounded. */
+function counterIdOfDigits(digits: string): string {
+    return `${ID_PREFIX}${digits}${ID_SUFFIX}`;
+}
 
 /** Source of `length` characters drawn from `ID_ALPHABET`; injectable so a test can force all digits. */
 export type RandomIdChars = (length: number) => string;
@@ -21,7 +28,7 @@ export type RandomIdChars = (length: number) => string;
 export class TicketId {
     /** `tid_<claimed>_e`: the id for a number claimed from the shared ticket-id counter. */
     static ofCounter(claimed: number): string {
-        return `${ID_PREFIX}${claimed}${ID_SUFFIX}`;
+        return counterIdOfDigits(String(claimed));
     }
 
     /**
@@ -68,25 +75,55 @@ export type IdResolution =
 /**
  * Resolves a user-supplied (possibly partial) ID against known ticket IDs.
  *
- * Tiers: an exact match wins over any number of substring matches; more than one
- * match at the winning tier is an ambiguity. Input is whitespace-trimmed because
- * IDs are routinely pasted by agents.
+ * An exact match of the search as typed always wins. Otherwise a search made only of digits
+ * is a counter number: it names `tid_<number>_e` EXACTLY and
+ * never matches a substring (divergence #24 in docs-internal/migration-to-ts-high-level.md).
+ * WHY: substring matching on short counter ids is ambiguous by design (`12` is inside
+ * `tid_123_e`), and a lone match would silently pick the wrong ticket. Leading zeros are
+ * dropped (`007` names `tid_7_e`) because counter numbers never carry them.
+ *
+ * Any other search: an exact match wins over any number of substring matches; more than one
+ * match at the winning tier is an ambiguity. Input is whitespace-trimmed because IDs are
+ * routinely pasted by agents.
  */
 export class IdResolver {
     constructor(private readonly candidates: readonly IdCandidate[]) {}
 
     resolve(search: string): IdResolution {
-        const trimmed = search.trim();
-        const exact = this.candidates.filter((candidate) => candidate.id === trimmed);
-        const matches = exact.length > 0 ? exact : this.partialMatches(trimmed);
+        const { matches, effectiveSearch } = this.matchesFor(search.trim());
         const first = matches[0];
         if (first === undefined) {
-            return { kind: "not-found", search: trimmed };
+            return { kind: "not-found", search: effectiveSearch };
         }
         if (matches.length > 1) {
-            return { kind: "ambiguous", search: trimmed, candidates: matches };
+            return { kind: "ambiguous", search: effectiveSearch, candidates: matches };
         }
         return { kind: "resolved", candidate: first };
+    }
+
+    /**
+     * WHY a literal exact match comes first: a hand-written all-digit id must stay reachable.
+     * WHY a digit search is reported as `tid_<number>_e`: the error message then shows the rule.
+     */
+    private matchesFor(search: string): { matches: readonly IdCandidate[]; effectiveSearch: string } {
+        const literal = this.exactMatches(search);
+        if (literal.length > 0) {
+            return { matches: literal, effectiveSearch: search };
+        }
+        if (ALL_DIGITS.test(search)) {
+            const counterId = IdResolver.counterIdOf(search);
+            return { matches: this.exactMatches(counterId), effectiveSearch: counterId };
+        }
+        return { matches: this.partialMatches(search), effectiveSearch: search };
+    }
+
+    private exactMatches(id: string): readonly IdCandidate[] {
+        return this.candidates.filter((candidate) => candidate.id === id);
+    }
+
+    /** `tid_<number>_e` for an all-digit search. */
+    private static counterIdOf(digits: string): string {
+        return counterIdOfDigits(digits.replace(LEADING_ZEROS, ""));
     }
 
     /**

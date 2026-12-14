@@ -83,6 +83,6 @@ Feature: Ticket Show
 
   Scenario: Show with partial ID
     Given a ticket exists with ID "show-001" and title "Test ticket"
-    When I run "ticket show 001"
+    When I run "ticket show w-001"
     Then the command should succeed
     And the output should contain "id: show-001"

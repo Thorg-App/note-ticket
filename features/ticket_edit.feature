@@ -19,7 +19,7 @@ Feature: Ticket Edit
     And the output should contain "Error: ticket 'nonexistent' not found"
 
   Scenario: Edit with partial ID
-    When I run "ticket edit 0001" in non-TTY mode
+    When I run "ticket edit it-0001" in non-TTY mode
     Then the command should succeed
     And the output should contain "editable-ticket.md"
 

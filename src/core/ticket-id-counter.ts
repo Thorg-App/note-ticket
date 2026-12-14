@@ -12,8 +12,11 @@ export const DEFAULT_TICKET_ID_COUNTER_URL = "https://ttnocora2hjxkfr3kce7m4bisq
 /** Overrides the counter URL; set to the empty string to turn the counter off (random ids, no warning). */
 export const TICKET_ID_COUNTER_URL_ENV = "TICKET_ID_COUNTER_URL";
 const TICKET_ID_COUNTER_NAME = "ticket";
-/** Short, so `create` never hangs on a slow or unreachable counter. */
-const TICKET_ID_COUNTER_TIMEOUT_MS = 2000;
+/**
+ * Short, so `create` never hangs on a slow or unreachable counter. The whole claim can take
+ * slightly longer: `ChildProcessHttpPost` adds its child-process margin before killing.
+ */
+const TICKET_ID_COUNTER_TIMEOUT_MS = 3000;
 const HTTP_OK = 200;
 
 /** Receives the one-line notice (no `Warning:` prefix) that a random id replaced a counter id. */

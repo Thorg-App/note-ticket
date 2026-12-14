@@ -60,6 +60,7 @@ const EXPORTED_VALUES = [
     "IdResolver",
     "CounterTicketIdSource",
     "TICKET_ID_COUNTER_URL_ENV",
+    "TICKET_ID_COUNTER_WARNING_TYPE",
     "TicketRelation",
     "DepGraph",
     "EpicAutoClose",
