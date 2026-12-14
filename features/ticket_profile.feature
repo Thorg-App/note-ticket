@@ -67,7 +67,7 @@ Feature: Ticket Profile
 
   # The confirmation names the RESOLVED id, not the abbreviation typed.
   Scenario: Profile command with partial ID reports the full id
-    When I run "ticket profile 0001 higher"
+    When I run "ticket profile st-0001 higher"
     Then the command should succeed
     And the output should be "Updated test-0001 profile -> higher"
     And ticket "test-0001" should have field "profile" with value "higher"

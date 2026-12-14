@@ -168,7 +168,7 @@ describe("EditCommand without a terminal", () => {
 
     it("resolves a partial id", () => {
         editing((run) => {
-            assert.ok(run.run(["0001"], terminalWith(false, false)).stdout.endsWith("editable.md\n"));
+            assert.ok(run.run(["it-0001"], terminalWith(false, false)).stdout.endsWith("editable.md\n"));
         });
     });
 

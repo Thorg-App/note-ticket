@@ -129,7 +129,7 @@ Feature: Ticket Status Management
   # The confirmation names the RESOLVED id, not the abbreviation typed: with an exact id the
   # two strings coincide, so only a partial id can pin it.
   Scenario: Status command with partial ID reports the full id
-    When I run "ticket status 0001 in_progress"
+    When I run "ticket status st-0001 in_progress"
     Then the command should succeed
     And the output should be "Updated test-0001 -> in_progress"
     And ticket "test-0001" should have field "status" with value "in_progress"

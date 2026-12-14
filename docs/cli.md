@@ -174,19 +174,23 @@ however complete its frontmatter looks. Convert the file (`dos2unix`), and keep
 
 ## Ids
 
-Every command that takes an `<id>` accepts a partial one: an exact match wins, otherwise
-the id must contain the text you typed as a substring, and more than one match at the
-winning tier is an error. Surrounding whitespace is trimmed. An **empty** id matches
-nothing, so `ticket show "$UNSET_VAR"` fails instead of picking an arbitrary ticket.
+Every command that takes an `<id>` accepts:
 
-Partial matching on short counter ids can be ambiguous: `12` matches both `tid_12_e` and
-`tid_123_e`. Type the full id (`tid_12_e`) — an exact match always wins.
+- **Digits alone** (`ticket show 7`): the counter id `tid_<digits>_e`, EXACTLY (unless a
+  ticket's id is literally those digits). Leading zeros
+  are dropped (`007` is `tid_7_e`). Digits never match a substring: `ticket close 12` fails
+  with `ticket 'tid_12_e' not found` even when `tid_123_e` exists.
+- **Anything else**: a full or partial id. An exact match wins, otherwise the id must contain
+  the text you typed as a substring, and more than one match at the winning tier is an error.
+
+Surrounding whitespace is trimmed. An **empty** id matches nothing, so
+`ticket show "$UNSET_VAR"` fails instead of picking an arbitrary ticket.
 
 ### How `create` makes a new id
 
 - **`tid_<N>_e`** (default): `create` claims the next number `N` from a shared counter
   service, so ids are short and unique across every repo that uses it.
-- **`tid_<14 random [a-z0-9]>_e`** when the counter is off or fails (network error, a 2-second
+- **`tid_<14 random [a-z0-9]>_e`** when the counter is off or fails (network error, a 3-second
   timeout, a non-200 answer, a malformed answer). The random part always holds at least one
   letter, so it never equals a counter id. On failure `create` prints one `Warning: ticket id
   counter unavailable [...]` line on stderr; stdout is the usual JSON line, and the ticket is

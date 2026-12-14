@@ -508,6 +508,16 @@ on 2026-07-30 (`nid_r3mp6uylht7t77iwxtuqvhxv2_e`), and #20 on
    Pinned by `features/ticket_epics.feature` → "Ready never lists an epic whose dependencies
    are all closed" and `test/dep-graph.test.ts` → "excludes an epic whose deps are all closed".
 
+24. **An id argument made only of digits names `tid_<digits>_e` EXACTLY.** bash matched every
+   id argument by substring, so `12` hit any id containing `12`. With short counter ids
+   (`tid_<N>_e`) that is ambiguous by design — `12` is inside `tid_123_e` — and a lone such
+   match silently picked the wrong ticket. Now digits (after trim) never substring-match;
+   leading zeros are dropped (`007` is `tid_7_e`); a miss reports `ticket 'tid_<N>_e' not
+   found`. Any search with a non-digit keeps bash's rule. `IdResolver` cites this number.
+   **Owner decision 2026-12-14 (`tid_96_e`).**
+   Pinned by `features/id_resolution.feature` → "A digit-only id never falls back to a
+   substring match" and `test/id.test.ts` → "IdResolver with a digit-only search".
+
 Two notes carried over from the harness README, still true of the TS side:
 `harness.HOSTILE_TITLES` deliberately contained no `|` (#3), no tab (#5) and no newline (#11).
 And for ticket files with *identical* mtimes, bash `ls -t` broke the tie with `strcoll`, i.e.

@@ -14,7 +14,7 @@ Feature: Ticket ID Resolution
 
   Scenario: Partial ID match by suffix
     Given a ticket exists with ID "abc-1234" and title "Test ticket"
-    When I run "ticket show 1234"
+    When I run "ticket show c-1234"
     Then the command should succeed
     And the output should contain "id: abc-1234"
 
@@ -84,7 +84,7 @@ Feature: Ticket ID Resolution
 
   Scenario: ID resolution works with status command
     Given a ticket exists with ID "test-9999" and title "Test ticket"
-    When I run "ticket status 9999 in_progress"
+    When I run "ticket status t-9999 in_progress"
     Then the command should succeed
     And ticket "test-9999" should have field "status" with value "in_progress"
 
@@ -101,3 +101,26 @@ Feature: Ticket ID Resolution
     When I run "ticket link cccc dddd"
     Then the command should succeed
     And ticket "link-cccc" should have "link-dddd" in links
+
+  # DIVERGENCE #24 (owner decision, ticket tid_96_e): an id made only of digits names the
+  # counter id `tid_<digits>_e` EXACTLY. Substring matching on digits was ambiguous by design
+  # (`12` is inside `tid_123_e`), so it is never used for them.
+  Scenario: A digit-only id resolves to the counter id tid_<digits>_e
+    Given a ticket exists with ID "tid_7_e" and title "Seventh"
+    And a ticket exists with ID "tid_17_e" and title "Seventeenth"
+    When I run "ticket show 7"
+    Then the command should succeed
+    And the output should contain "id: tid_7_e"
+
+  Scenario: A digit-only id ignores leading zeros
+    Given a ticket exists with ID "tid_7_e" and title "Seventh"
+    When I run "ticket close 007"
+    Then the command should succeed
+    And ticket "tid_7_e" should have field "status" with value "closed"
+
+  Scenario: A digit-only id never falls back to a substring match
+    Given a ticket exists with ID "tid_123_e" and title "Only ticket"
+    When I run "ticket close 12"
+    Then the command should fail
+    And stderr should contain "Error: ticket 'tid_12_e' not found"
+    And ticket "tid_123_e" should have field "status" with value "open"

@@ -71,7 +71,7 @@ inputs still. Every omitted field is the real thing:
 | Field | Default |
 |---|---|
 | `clock?: Clock` | `SystemClock` — the source of `created_iso` / `status_updated_iso` / `closed_iso`. |
-| `newTicketId?: () => string` | `TicketId.generate()`: a random `tid_` id, no network. Unlike the CLI, the library does NOT use the shared id counter by default, because the claim blocks the event loop (up to ~3 s when the counter is slow). Opt in with `newTicketId: CounterTicketIdSource.forEnvironment(process.env, (message) => process.emitWarning(message))` — the CLI's rule ([cli.md](cli.md#how-create-makes-a-new-id)), including `TICKET_ID_COUNTER_URL`; a counter failure goes to your callback, never thrown. |
+| `newTicketId?: () => string` | The CLI's rule ([cli.md](cli.md#how-create-makes-a-new-id)): claim `tid_<N>_e` from the shared id counter (`TICKET_ID_COUNTER_URL`, read when the manager is built; empty turns it off). On any counter failure `create` still succeeds with a random `tid_` id and raises `process.emitWarning(message, TICKET_ID_COUNTER_WARNING_TYPE)` (stderr by default; route it with `process.on("warning")`). **`create` BLOCKS the event loop while it claims: up to ~3 s (the request timeout) plus child-process startup.** Pass `() => TicketId.generate()` for random ids with no network, or set `TICKET_ID_COUNTER_URL=` in tests. |
 | `defaultAssignee?: () => string` | `git config user.name`, or `""` (which omits the line). |
 
 ```typescript
@@ -101,9 +101,11 @@ double is substitutable.
 
 ### Id resolution
 
-Every `id` parameter accepts a **partial** id, with the CLI's rules: an exact match wins,
-otherwise the id must contain the text as a substring; more than one match at the winning tier
-is an error, and surrounding whitespace is trimmed. An empty string matches nothing.
+Every `id` parameter accepts a **partial** id, with the CLI's rules ([cli.md](cli.md#ids)):
+digits alone (`"7"`, `"007"`) name `tid_<digits>_e` EXACTLY, never a substring. Any other text:
+an exact match wins, otherwise the id must contain the text as a substring; more than one match
+at the winning tier is an error. Surrounding whitespace is trimmed. An empty string matches nothing.
+An error's `search` is the normalized search (trimmed; `tid_12_e` for `"12"`), not the raw input.
 
 ```typescript
 try {

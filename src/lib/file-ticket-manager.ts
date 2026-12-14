@@ -10,11 +10,12 @@ import { type Clock, SystemClock } from "../core/clock.js";
 import { CreatedFromDir } from "../core/created-from-dir.js";
 import { EpicAutoClose } from "../core/epic-auto-close.js";
 import { Git } from "../core/git.js";
-import { type IdResolution, IdResolver, TicketId } from "../core/id.js";
+import { type IdResolution, IdResolver } from "../core/id.js";
 import { CreateOptionsDefaults, NewTicketDocument, type NewTicketFacts } from "../core/new-ticket.js";
 import { Slug } from "../core/slug.js";
 import { StatusUpdate } from "../core/status-update.js";
 import { Ticket, type TicketStatus } from "../core/ticket.js";
+import { CounterTicketIdSource } from "../core/ticket-id-counter.js";
 import { TicketNote } from "../core/ticket-note.js";
 import { TicketsDirectory, TicketStore } from "../core/ticket-store.js";
 import type { NewTicketInput, TicketManager } from "./ticket-manager.js";
@@ -24,15 +25,22 @@ import { AmbiguousTicketIdError, TicketNotFoundError } from "./ticket-manager-er
 const NO_ASSIGNEE = "";
 
 /**
+ * The `type` of the `process.emitWarning` a counter fallback raises. WHY emitWarning, not a
+ * raw stderr write: it reaches stderr by default, yet a consumer can route it
+ * (`process.on("warning")`) or silence it (`--no-warnings`).
+ */
+export const TICKET_ID_COUNTER_WARNING_TYPE = "TicketIdCounterWarning";
+
+/**
  * The non-deterministic collaborators, injectable so a test asserting written bytes can
  * hold them still. Every omitted one is the real thing.
  */
 export interface FileTicketManagerOptions {
     readonly clock?: Clock;
     /**
-     * Default: a random `tid_` id, NOT the CLI's shared counter. WHY-NOT the counter: its claim
-     * blocks the event loop (up to ~3 s) and calls a network service the consumer did not ask
-     * for. Opt in with `CounterTicketIdSource.forEnvironment(process.env, warn)`.
+     * Default: the CLI's rule — a `tid_<N>_e` id claimed from the shared counter
+     * (`TICKET_ID_COUNTER_URL`, read HERE at construction; empty = off), else a random `tid_` id plus a
+     * `process.emitWarning`. The claim BLOCKS the event loop for up to the counter timeout.
      */
     readonly newTicketId?: () => string;
     /** Source of the assignee used when `create`'s input has none. */
@@ -51,7 +59,11 @@ export class FileTicketManager implements TicketManager {
         this.store = store;
         this.createdFromCwd = createdFromCwd;
         this.clock = options.clock ?? new SystemClock();
-        this.newTicketId = options.newTicketId ?? (() => TicketId.generate());
+        this.newTicketId =
+            options.newTicketId ??
+            CounterTicketIdSource.forEnvironment(process.env, (warning) =>
+                process.emitWarning(warning, TICKET_ID_COUNTER_WARNING_TYPE),
+            );
         this.defaultAssignee = options.defaultAssignee ?? (() => Git.configuredUserName() ?? NO_ASSIGNEE);
     }
 

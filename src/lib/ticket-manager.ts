@@ -25,9 +25,9 @@ export type NewTicketInput = Partial<Omit<CreateOptions, "declaredFieldValues">>
  * Manages the tickets of one tickets directory (by default the one the CLI resolves — see
  * `FileTicketManager.forRepository`).
  *
- * Ids: every `id` parameter accepts a partial id with the CLI's resolution rules — an
- * exact match wins, otherwise the id must contain the text as a substring, and more than
- * one match at the winning tier is an error. Methods taking an id throw
+ * Ids: every `id` parameter accepts a partial id with the CLI's resolution rules (core's
+ * `IdResolver`: digits alone name `tid_<digits>_e` exactly, else exact beats substring,
+ * several matches at the winning tier are an error). Methods taking an id throw
  * `TicketNotFoundError` / `AmbiguousTicketIdError` (see `ticket-manager-error.ts`).
  *
  * Corrupt files: any method that reads tickets throws core's `CorruptTicketFileError`

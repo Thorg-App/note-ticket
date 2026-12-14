@@ -43,7 +43,7 @@ Feature: Ticket Notes
     And the output should contain "Error: ticket 'nonexistent' not found"
 
   Scenario: Add note with partial ID
-    When I run "ticket add-note 0001 'Partial ID note'"
+    When I run "ticket add-note te-0001 'Partial ID note'"
     Then the command should succeed
     And the output should be "Note added to note-0001"
 
