@@ -1,11 +1,12 @@
 ---
+closed_iso: 2026-12-14T12:19:00Z
 id: tid_96_e
 title: "Ticket ids: digit-only lookup, 3s counter timeout, library uses counter by default"
-status: open
+status: closed
 deps: []
 links: []
 created_iso: 2026-12-14T12:11:06Z
-status_updated_iso: 2026-12-14T12:11:06Z
+status_updated_iso: 2026-12-14T12:19:00Z
 type: task
 priority: 2
 assignee: CC_WITH-nickolaykondratyev
