@@ -87,6 +87,18 @@ export class TicketsDirDescription {
                     `ticket file (message prefix from $TICKET_COMMIT_PREFIX). A failed commit warns and exits ${ExitCode.TICKET_COMMIT_FAILED}.`,
             );
         }
+        if (rules.doneStatuses.custom.length > 0) {
+            lines.push(
+                `    Done statuses (count as closed: unblock dependents, listed by \`closed\`): ` +
+                    `${rules.doneStatuses.custom.join(", ")}.`,
+            );
+        }
+        if (rules.plainCloseRefusedForTags.length > 0) {
+            lines.push(
+                `    Plain \`closed\` is refused for tickets tagged: ${rules.plainCloseRefusedForTags.join(", ")}. ` +
+                    "Close those with a done status.",
+            );
+        }
         return lines;
     }
 }

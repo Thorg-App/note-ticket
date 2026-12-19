@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 
 import { EpicAutoClose } from "../src/core/epic-auto-close.js";
 import { Ticket } from "../src/core/ticket.js";
+import { DoneStatuses } from "../src/core/done-statuses.js";
 
 const NOW = "2026-09-14T10:00:00Z";
 
@@ -51,26 +52,26 @@ const FINISHED_EPIC = ticketsOf([
 
 describe("EpicAutoClose.closedEpics", () => {
     it("returns the epic whose every dependency is closed", () => {
-        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(FINISHED_EPIC, NOW)), ["e"]);
+        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(FINISHED_EPIC, NOW, DoneStatuses.NONE)), ["e"]);
     });
 
     it("returns it already moved to closed", () => {
-        const [epic] = EpicAutoClose.closedEpics(FINISHED_EPIC, NOW);
+        const [epic] = EpicAutoClose.closedEpics(FINISHED_EPIC, NOW, DoneStatuses.NONE);
         assert.equal(epic?.status, "closed");
     });
 
     it("stamps closed_iso from the given time", () => {
-        const [epic] = EpicAutoClose.closedEpics(FINISHED_EPIC, NOW);
+        const [epic] = EpicAutoClose.closedEpics(FINISHED_EPIC, NOW, DoneStatuses.NONE);
         assert.equal(epic?.frontmatter.get("closed_iso"), NOW);
     });
 
     it("restamps status_updated_iso from the given time", () => {
-        const [epic] = EpicAutoClose.closedEpics(FINISHED_EPIC, NOW);
+        const [epic] = EpicAutoClose.closedEpics(FINISHED_EPIC, NOW, DoneStatuses.NONE);
         assert.equal(epic?.frontmatter.get("status_updated_iso"), NOW);
     });
 
     it("leaves the body untouched", () => {
-        const [epic] = EpicAutoClose.closedEpics(FINISHED_EPIC, NOW);
+        const [epic] = EpicAutoClose.closedEpics(FINISHED_EPIC, NOW, DoneStatuses.NONE);
         assert.equal(epic?.body, "\nBody\n");
     });
 
@@ -79,7 +80,7 @@ describe("EpicAutoClose.closedEpics", () => {
             { id: "e", type: "epic", deps: ["a"] },
             { id: "a" },
         ]);
-        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(tickets, NOW)), []);
+        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(tickets, NOW, DoneStatuses.NONE)), []);
     });
 
     // The fixed point: `f` waits on `e`, which this very run closes.
@@ -89,7 +90,7 @@ describe("EpicAutoClose.closedEpics", () => {
             { id: "e", type: "epic", deps: ["a"] },
             { id: "a", status: "closed" },
         ]);
-        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(tickets, NOW)), ["e", "f"]);
+        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(tickets, NOW, DoneStatuses.NONE)), ["e", "f"]);
     });
 
     // What makes the command idempotent: applying the result and re-running closes nothing.
@@ -99,9 +100,9 @@ describe("EpicAutoClose.closedEpics", () => {
             { id: "e", type: "epic", deps: ["a"] },
             { id: "a", status: "closed" },
         ]);
-        const closed = new Map(EpicAutoClose.closedEpics(tickets, NOW).map((epic) => [epic.id, epic]));
+        const closed = new Map(EpicAutoClose.closedEpics(tickets, NOW, DoneStatuses.NONE).map((epic) => [epic.id, epic]));
         const applied = tickets.map((ticket) => closed.get(ticket.id) ?? ticket);
-        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(applied, NOW)), []);
+        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(applied, NOW, DoneStatuses.NONE)), []);
     });
 
     // Neither member ever loses its open dependency, so the loop must simply terminate.
@@ -110,7 +111,7 @@ describe("EpicAutoClose.closedEpics", () => {
             { id: "e", type: "epic", deps: ["f"] },
             { id: "f", type: "epic", deps: ["e"] },
         ]);
-        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(tickets, NOW)), []);
+        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(tickets, NOW, DoneStatuses.NONE)), []);
     });
 
     it("leaves non-epic tickets alone", () => {
@@ -118,6 +119,6 @@ describe("EpicAutoClose.closedEpics", () => {
             { id: "t", deps: ["a"] },
             { id: "a", status: "closed" },
         ]);
-        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(tickets, NOW)), []);
+        assert.deepEqual(idsOf(EpicAutoClose.closedEpics(tickets, NOW, DoneStatuses.NONE)), []);
     });
 });

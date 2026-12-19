@@ -12,6 +12,7 @@ import { TicketStoreRules } from "../../core/ticket-store-rules.js";
 import { ChoiceArgument } from "../choice-argument.js";
 import { CliError, UsageError } from "../cli-error.js";
 import type { CommandEnvironment } from "../command-environment.js";
+import { PlainCloseRefusal } from "../plain-close-refusal.js";
 import { TicketChangeCommit } from "../ticket-change-commit.js";
 import { TicketLookup } from "../ticket-lookup.js";
 import { LINE_SEPARATOR } from "../../core/text.js";
@@ -92,6 +93,8 @@ export class StatusCommand {
      * Bash's order of operations, which decides what a failure leaves behind: the status is
      * validated BEFORE the id is resolved (the caller's `TicketStatusArgument.parsed` is
      * that check), and the id is resolved before anything is written.
+     * A ticket whose tag refuses plain `closed` (`plain_close_refused_for_tags`) fails after
+     * the lookup, before the write, so its file is unchanged too.
      * An unresolvable id therefore mutates NOTHING — including the empty id an unset shell
      * variable expands to (`tk close "$UNSET_VAR"`), which matches no ticket at all.
      *
@@ -110,7 +113,11 @@ export class StatusCommand {
         // Read before the write, so a broken config fails with nothing changed.
         const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
         const ticket = TicketLookup.byId(store.loadAll(), search);
-        const updated = StatusUpdate.applied(ticket, status, environment.clock.nowIso());
+        const refusal = PlainCloseRefusal.messageFor(rules, ticket, status, environment.programName);
+        if (refusal !== undefined) {
+            throw new CliError(refusal);
+        }
+        const updated = StatusUpdate.applied(ticket, status, environment.clock.nowIso(), rules.doneStatuses);
         store.save(updated);
         process.stdout.write(`Updated ${ticket.id} -> ${status}${LINE_SEPARATOR}`);
         return TicketChangeCommit.after(rules, updated, commitAction, environment);

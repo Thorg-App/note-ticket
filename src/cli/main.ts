@@ -17,6 +17,7 @@ import { HELP_FULL_CLI_FLAG, HelpCommand } from "./commands/help.js";
 import { LinkCommand } from "./commands/link.js";
 import { LsCommand } from "./commands/ls.js";
 import { ProfileCommand } from "./commands/profile.js";
+import { PromoteCommand } from "./commands/promote.js";
 import { QueryCommand } from "./commands/query.js";
 import { ReadyCommand } from "./commands/ready.js";
 import { SetCommand } from "./commands/set.js";
@@ -30,7 +31,7 @@ import { StoreResolver } from "./store-resolver.js";
 import { TicketsDirDescription } from "./tickets-dir-description.js";
 
 /** How a read command turns an open tickets directory into printable output. */
-type ReadCommandBody = (store: TicketStore, options: ListOptions) => string;
+type ReadCommandBody = (store: TicketStore, options: ListOptions, rules: TicketStoreRules) => string;
 
 /**
  * CLI entrypoint. Mirrors the bash `case` dispatch in ./ticket for the commands
@@ -72,13 +73,17 @@ class Cli {
             case "list":
                 return Cli.read(args, (store, options) => LsCommand.render(store.loadAll(), options));
             case "ready":
-                return Cli.read(args, (store, options) => ReadyCommand.render(store.loadAll(), options));
+                return Cli.read(args, (store, options, rules) =>
+                    ReadyCommand.render(store.loadAll(), options, rules.doneStatuses),
+                );
             case "blocked":
-                return Cli.read(args, (store, options) => BlockedCommand.render(store.loadAll(), options));
+                return Cli.read(args, (store, options, rules) =>
+                    BlockedCommand.render(store.loadAll(), options, rules.doneStatuses),
+                );
             case "closed":
                 // The store, not loadAll(): `closed` orders by file mtime and reads only the
                 // most recently modified files.
-                return Cli.read(args, (store, options) => ClosedCommand.render(store, options));
+                return Cli.read(args, (store, options, rules) => ClosedCommand.render(store, options, rules.doneStatuses));
             case "query":
                 // Not Cli.read: `query` may hand its output to jq and exit with jq's code,
                 // so it owns its own writing.
@@ -99,6 +104,8 @@ class Cli {
                 return Cli.setStatus(args, environment, STATUS_WRAPPERS.close);
             case "reopen":
                 return Cli.setStatus(args, environment, STATUS_WRAPPERS.reopen);
+            case "promote":
+                return PromoteCommand.run(StoreResolver.forWriteCommand(), args, environment);
             case "profile":
                 return ProfileCommand.run(StoreResolver.forWriteCommand(), args, environment);
             case "set":
@@ -137,7 +144,7 @@ class Cli {
     private static read(args: readonly string[], body: ReadCommandBody): number {
         const store = StoreResolver.forReadCommand();
         const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
-        process.stdout.write(body(store, ListOptions.parse(args, rules.declaredFieldNames)));
+        process.stdout.write(body(store, ListOptions.parse(args, rules.declaredFieldNames), rules));
         return ExitCode.SUCCESS;
     }
 

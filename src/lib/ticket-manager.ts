@@ -57,13 +57,17 @@ export interface TicketManager {
 
     /**
      * Move a ticket to `status`, restamping `status_updated_iso` (and `closed_iso`, which
-     * exists exactly while the ticket is closed) — even when `status` is the one it already
-     * has. Returns the updated ticket.
+     * exists exactly while the ticket is closed: `closed` or one of the store's
+     * `done_statuses`) — even when `status` is the one it already has. Returns the updated ticket.
+     *
+     * @throws PlainCloseRefusedError for `closed` on a ticket carrying a tag the store's
+     *   `plain_close_refused_for_tags` lists; nothing is written.
      */
     setStatus(id: string, status: TicketStatus): Ticket;
 
     /**
-     * Close every epic (`type: epic`) whose dependencies are ALL closed, and return them in
+     * Close every epic (`type: epic`) whose dependencies are ALL closed (`closed` or one of
+     * the store's `done_statuses`), and return them in
      * their closed form. Nothing else in this interface ever closes an epic — the owner's rule
      * is that the tool only makes that statement when asked to.
      *

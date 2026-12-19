@@ -1,3 +1,4 @@
+import type { DoneStatuses } from "../../core/done-statuses.js";
 import type { Ticket } from "../../core/ticket.js";
 import type { TicketStore } from "../../core/ticket-store.js";
 import type { ListOptions } from "../list-options.js";
@@ -27,9 +28,9 @@ export class ClosedCommand {
      * reading up to 100 files first — that would also make the message the user sees depend
      * on whether the repo happens to hold a file with no `id`.
      */
-    static render(store: TicketStore, options: ListOptions): string {
+    static render(store: TicketStore, options: ListOptions, doneStatuses: DoneStatuses): string {
         const limit = options.rowLimit;
-        return ClosedCommand.renderTickets(store.loadRecent(SCANNED_FILE_LIMIT), options, limit);
+        return ClosedCommand.renderTickets(store.loadRecent(SCANNED_FILE_LIMIT), options, limit, doneStatuses);
     }
 
     /**
@@ -43,11 +44,12 @@ export class ClosedCommand {
         recentFirst: readonly Ticket[],
         options: ListOptions,
         limit: RowLimit,
+        doneStatuses: DoneStatuses,
     ): string {
         // `--status` is ignored here, as in bash: `closed` fixes the status set itself.
         const filter = options.filterIgnoringStatus;
         const rows = recentFirst
-            .filter((ticket) => ticket.isFinished && filter.matches(ticket))
+            .filter((ticket) => doneStatuses.countsAsFinished(ticket.status) && filter.matches(ticket))
             .map((ticket) => TicketRow.withStatus(ticket));
         return TicketRow.text(limit.applyTo(rows));
     }

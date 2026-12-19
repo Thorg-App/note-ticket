@@ -12,6 +12,7 @@ import { ShowCommand } from "../src/cli/commands/show.js";
 import { TicketLookup } from "../src/cli/ticket-lookup.js";
 import { DepGraph } from "../src/core/dep-graph.js";
 import { Ticket } from "../src/core/ticket.js";
+import { DoneStatuses } from "../src/core/done-statuses.js";
 
 interface TicketSpec {
     readonly id: string;
@@ -40,13 +41,13 @@ function ticketsOf(specs: readonly TicketSpec[]): readonly Ticket[] {
 }
 
 function graphOf(specs: readonly TicketSpec[]): DepGraph {
-    return DepGraph.build(ticketsOf(specs));
+    return DepGraph.build(ticketsOf(specs), DoneStatuses.NONE);
 }
 
 /** The `show` output for the first spec, against a graph of all of them. */
 function shownFor(specs: readonly TicketSpec[]): string {
     const tickets = ticketsOf(specs);
-    return ShowCommand.render(tickets[0] as Ticket, DepGraph.build(tickets));
+    return ShowCommand.render(tickets[0] as Ticket, DepGraph.build(tickets, DoneStatuses.NONE));
 }
 
 describe("DepTreeCommand.render", () => {

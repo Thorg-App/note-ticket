@@ -119,6 +119,56 @@ describe("TicketStoreRules.forStoreRoot", () => {
     });
 });
 
+describe("TicketStoreRules done_statuses", () => {
+    it("GIVEN no done_statuses THEN only closed counts as closed", () => {
+        assert.equal(rulesOf({}).doneStatuses.countsAsClosed("closed__merged"), false);
+    });
+
+    it("GIVEN done_statuses THEN a listed status counts as closed", () => {
+        assert.equal(rulesOf({ done_statuses: ["closed__merged"] }).doneStatuses.countsAsClosed("closed__merged"), true);
+    });
+
+    it("GIVEN done_statuses THEN the rules change the defaults", () => {
+        assert.equal(rulesOf({ done_statuses: ["closed__merged"] }).changesDefaults, true);
+    });
+
+    it("GIVEN done_statuses that is not a list THEN fails", () => {
+        assert.match(configErrorOf({ done_statuses: "closed__merged" }).message, /"done_statuses" that is not a list of strings/);
+    });
+
+    it("GIVEN a done status breaking the custom-status rule THEN fails naming the rule", () => {
+        assert.match(configErrorOf({ done_statuses: ["closed merged"] }).message, /a custom status may contain only letters/);
+    });
+
+    it("GIVEN a built-in status in done_statuses THEN fails", () => {
+        assert.match(configErrorOf({ done_statuses: ["open"] }).message, /built-in status "open"/);
+    });
+});
+
+describe("TicketStoreRules plain_close_refused_for_tags", () => {
+    const rules = rulesOf({ plain_close_refused_for_tags: ["agent-task"] });
+
+    it("GIVEN a ticket with the tag THEN plain closed is refused naming the tag", () => {
+        assert.equal(rules.plainCloseRefusedTag(ticketWith(["tags: [ui, agent-task]"]), "closed"), "agent-task");
+    });
+
+    it("GIVEN a ticket with the tag THEN a done status is allowed", () => {
+        assert.equal(rules.plainCloseRefusedTag(ticketWith(["tags: [agent-task]"]), "closed__merged"), undefined);
+    });
+
+    it("GIVEN a ticket without the tag THEN plain closed is allowed", () => {
+        assert.equal(rules.plainCloseRefusedTag(ticketWith(["tags: [ui]"]), "closed"), undefined);
+    });
+
+    it("GIVEN no such key THEN plain closed is allowed for any tag", () => {
+        assert.equal(rulesOf({}).plainCloseRefusedTag(ticketWith(["tags: [agent-task]"]), "closed"), undefined);
+    });
+
+    it("GIVEN a tag with a comma THEN fails", () => {
+        assert.match(configErrorOf({ plain_close_refused_for_tags: ["a,b"] }).message, /without spaces, commas or brackets/);
+    });
+});
+
 describe("TicketStoreRules.missingOnCreate", () => {
     const rules = rulesOf({ tags_required: true, fields: [{ name: "mechanic", required: true }, { name: "walk" }] });
 

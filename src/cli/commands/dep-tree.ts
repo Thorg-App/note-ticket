@@ -1,4 +1,5 @@
 import { DepGraph } from "../../core/dep-graph.js";
+import { TicketStoreRules } from "../../core/ticket-store-rules.js";
 import type { TicketStore } from "../../core/ticket-store.js";
 import { UsageError } from "../cli-error.js";
 import { ExitCode } from "../exit-codes.js";
@@ -30,7 +31,7 @@ export class DepTreeCommand {
         // Resolved against the GRAPH, not the files: two files carrying the same id collapse
         // into one node (last one wins), and bash resolved the root out of that same
         // id-keyed table — so a duplicated id is not an ambiguous search here.
-        const graph = DepGraph.build(tickets);
+        const graph = DepGraph.build(tickets, TicketStoreRules.forStoreRoot(store.storeRoot).doneStatuses);
         const rootId = TicketLookup.treeRootId(graph.tickets(), options.rootId);
         process.stdout.write(DepTreeCommand.render(graph, rootId, options.full));
         return ExitCode.SUCCESS;

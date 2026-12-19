@@ -1,4 +1,5 @@
 import { DepGraph } from "../../core/dep-graph.js";
+import { TicketStoreRules } from "../../core/ticket-store-rules.js";
 import type { Ticket } from "../../core/ticket.js";
 import type { TicketStore } from "../../core/ticket-store.js";
 import { UsageError } from "../cli-error.js";
@@ -29,7 +30,8 @@ export class ShowCommand {
         }
         const tickets = store.loadAll();
         const target = TicketLookup.byId(tickets, args[0] as string);
-        return Pager.write(ShowCommand.render(target, DepGraph.build(tickets)));
+        const doneStatuses = TicketStoreRules.forStoreRoot(store.storeRoot).doneStatuses;
+        return Pager.write(ShowCommand.render(target, DepGraph.build(tickets, doneStatuses)));
     }
 
     /** The whole output for one ticket: its file, then the computed sections. */

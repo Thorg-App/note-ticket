@@ -2,6 +2,7 @@ import { EpicAutoClose } from "../../core/epic-auto-close.js";
 import { LINE_SEPARATOR } from "../../core/text.js";
 import { TICKET_STATUS_CLOSED } from "../../core/ticket.js";
 import type { TicketStore } from "../../core/ticket-store.js";
+import { TicketStoreRules } from "../../core/ticket-store-rules.js";
 import type { CommandEnvironment } from "../command-environment.js";
 import { ExitCode } from "../exit-codes.js";
 
@@ -25,7 +26,8 @@ export class AutoCloseEpicsCommand {
      * large directory. Same reasoning as `StatusCommand`'s single reading.
      */
     static run(store: TicketStore, environment: CommandEnvironment): number {
-        const closed = EpicAutoClose.closedEpics(store.loadAll(), environment.clock.nowIso());
+        const doneStatuses = TicketStoreRules.forStoreRoot(store.storeRoot).doneStatuses;
+        const closed = EpicAutoClose.closedEpics(store.loadAll(), environment.clock.nowIso(), doneStatuses);
         for (const epic of closed) {
             store.save(epic);
         }

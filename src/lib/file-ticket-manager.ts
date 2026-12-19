@@ -18,8 +18,9 @@ import { Ticket, type TicketStatus } from "../core/ticket.js";
 import { CounterTicketIdSource } from "../core/ticket-id-counter.js";
 import { TicketNote } from "../core/ticket-note.js";
 import { TicketsDirectory, TicketStore } from "../core/ticket-store.js";
+import { TicketStoreRules } from "../core/ticket-store-rules.js";
 import type { NewTicketInput, TicketManager } from "./ticket-manager.js";
-import { AmbiguousTicketIdError, TicketNotFoundError } from "./ticket-manager-error.js";
+import { AmbiguousTicketIdError, PlainCloseRefusedError, TicketNotFoundError } from "./ticket-manager-error.js";
 
 /** The `assignee:` line is omitted entirely when `git config user.name` says nothing. */
 const NO_ASSIGNEE = "";
@@ -127,13 +128,19 @@ export class FileTicketManager implements TicketManager {
     }
 
     setStatus(id: string, status: TicketStatus): Ticket {
-        const updated = StatusUpdate.applied(this.get(id), status, this.clock.nowIso());
+        const rules = this.rules();
+        const ticket = this.get(id);
+        const refusedTag = rules.plainCloseRefusedTag(ticket, status);
+        if (refusedTag !== undefined) {
+            throw new PlainCloseRefusedError(ticket.id, refusedTag, rules.doneStatuses.custom);
+        }
+        const updated = StatusUpdate.applied(ticket, status, this.clock.nowIso(), rules.doneStatuses);
         this.store.save(updated);
         return updated;
     }
 
     autoCloseEpics(): readonly Ticket[] {
-        const closed = EpicAutoClose.closedEpics(this.list(), this.clock.nowIso());
+        const closed = EpicAutoClose.closedEpics(this.list(), this.clock.nowIso(), this.rules().doneStatuses);
         for (const epic of closed) {
             this.store.save(epic);
         }
@@ -147,6 +154,14 @@ export class FileTicketManager implements TicketManager {
 
     save(ticket: Ticket): void {
         this.store.save(ticket);
+    }
+
+    /**
+     * The store root's config rules, read on every call as the CLI reads them per command, so a
+     * long-lived manager sees an edited config.
+     */
+    private rules(): TicketStoreRules {
+        return TicketStoreRules.forStoreRoot(this.store.storeRoot);
     }
 
     /** The ONE place an `IdResolution` becomes this facade's thrown errors. */

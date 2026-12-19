@@ -9,6 +9,8 @@ import { UsageError } from "../src/cli/cli-error.js";
 import { CommandEnvironment } from "../src/cli/command-environment.js";
 import { CliError } from "../src/cli/cli-error.js";
 import { STATUS_WRAPPERS, StatusCommand, TicketStatusArgument } from "../src/cli/commands/status.js";
+import { CustomTicketStatusParser } from "../src/core/custom-ticket-status.js";
+import { DoneStatuses } from "../src/core/done-statuses.js";
 
 const NOW = "2026-07-30T11:00:00Z";
 const CREATED = "2024-01-01T00:00:00Z";
@@ -57,22 +59,22 @@ function usageLinesOf(run: () => number): readonly string[] {
 
 describe("StatusUpdate", () => {
     it("restamps status_updated_iso from the clock", () => {
-        const updated = StatusUpdate.applied(ticketOf(), "in_progress", NOW);
+        const updated = StatusUpdate.applied(ticketOf(), "in_progress", NOW, DoneStatuses.NONE);
         assert.equal(updated.frontmatter.get("status_updated_iso"), NOW);
     });
 
     it("restamps status_updated_iso even when the status is unchanged", () => {
-        const updated = StatusUpdate.applied(ticketOf(), "open", NOW);
+        const updated = StatusUpdate.applied(ticketOf(), "open", NOW, DoneStatuses.NONE);
         assert.equal(updated.frontmatter.get("status_updated_iso"), NOW);
     });
 
     it("inserts closed_iso as the FIRST frontmatter entry, where bash's sed puts it", () => {
-        const updated = StatusUpdate.applied(ticketOf(), "closed", NOW);
+        const updated = StatusUpdate.applied(ticketOf(), "closed", NOW, DoneStatuses.NONE);
         assert.equal(frontmatterLines(updated)[0], `closed_iso: ${NOW}`);
     });
 
     it("keeps the other keys in file order when closing", () => {
-        const updated = StatusUpdate.applied(ticketOf(), "closed", NOW);
+        const updated = StatusUpdate.applied(ticketOf(), "closed", NOW, DoneStatuses.NONE);
         assert.deepEqual(frontmatterLines(updated).slice(1), [
             "id: nid_t_e",
             'title: "t"',
@@ -83,16 +85,32 @@ describe("StatusUpdate", () => {
 
     it("drops closed_iso for any status but closed", () => {
         const closed = ticketOf([`closed_iso: ${CREATED}`]);
-        assert.equal(StatusUpdate.applied(closed, "open", NOW).frontmatter.has("closed_iso"), false);
+        assert.equal(StatusUpdate.applied(closed, "open", NOW, DoneStatuses.NONE).frontmatter.has("closed_iso"), false);
     });
 
     it("leaves a ticket that was never closed without a closed_iso", () => {
-        assert.equal(StatusUpdate.applied(ticketOf(), "in_progress", NOW).frontmatter.has("closed_iso"), false);
+        assert.equal(StatusUpdate.applied(ticketOf(), "in_progress", NOW, DoneStatuses.NONE).frontmatter.has("closed_iso"), false);
     });
 
     it("refreshes closed_iso when an already-closed ticket is closed again", () => {
         const closed = ticketOf([`closed_iso: ${CREATED}`]);
-        assert.equal(StatusUpdate.applied(closed, "closed", NOW).frontmatter.get("closed_iso"), NOW);
+        assert.equal(StatusUpdate.applied(closed, "closed", NOW, DoneStatuses.NONE).frontmatter.get("closed_iso"), NOW);
+    });
+});
+
+describe("StatusUpdate with configured done statuses", () => {
+    // GIVEN a store whose config lists `closed__merged` under done_statuses
+    const MERGED = new DoneStatuses([CustomTicketStatusParser.of("closed__merged")]);
+
+    it("stamps closed_iso when moving to a done status", () => {
+        const updated = StatusUpdate.applied(ticketOf(), CustomTicketStatusParser.of("closed__merged"), NOW, MERGED);
+        assert.equal(updated.frontmatter.get("closed_iso"), NOW);
+    });
+
+    it("drops closed_iso when moving to a custom status the config does not list", () => {
+        const closed = ticketOf([`closed_iso: ${CREATED}`]);
+        const updated = StatusUpdate.applied(closed, CustomTicketStatusParser.of("p2"), NOW, MERGED);
+        assert.equal(updated.frontmatter.has("closed_iso"), false);
     });
 });
 

@@ -10,7 +10,7 @@
 
 export type { NewTicketInput, TicketManager } from "./lib/ticket-manager.js";
 export { FileTicketManager, type FileTicketManagerOptions, TICKET_ID_COUNTER_WARNING_TYPE } from "./lib/file-ticket-manager.js";
-export { AmbiguousTicketIdError, TicketNotFoundError } from "./lib/ticket-manager-error.js";
+export { AmbiguousTicketIdError, PlainCloseRefusedError, TicketNotFoundError } from "./lib/ticket-manager-error.js";
 
 export {
     Ticket,
@@ -45,6 +45,10 @@ export { TicketStore, TicketsDirectory, type TicketsDirResolution } from "./core
 export { TicketId, IdResolver, type IdCandidate, type IdResolution } from "./core/id.js";
 export { CounterTicketIdSource, TICKET_ID_COUNTER_URL_ENV, type TicketIdWarning } from "./core/ticket-id-counter.js";
 export { TicketRelation, type RelationAddition } from "./core/ticket-relations.js";
+// `DepGraph.build` and `EpicAutoClose.closedEpics` take the store's `DoneStatuses`
+// (`TicketStoreRules.forStoreRoot(root).doneStatuses`, or `DoneStatuses.NONE`).
+export { DoneStatuses } from "./core/done-statuses.js";
+export { TicketStoreRules, type DeclaredField, type MissingCreateValue } from "./core/ticket-store-rules.js";
 export { DepGraph, type BlockedTicket, type DepCycle, type TreeOptions, type TreeRow } from "./core/dep-graph.js";
 // The pure computation behind `TicketManager.autoCloseEpics`, for a consumer that wants to
 // PREVIEW a run (or apply it through its own persistence) instead of writing files.

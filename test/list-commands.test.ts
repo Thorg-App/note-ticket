@@ -19,6 +19,8 @@ import { RowLimit } from "../src/cli/row-limit.js";
 import { TicketRow } from "../src/cli/ticket-row.js";
 import { Ticket } from "../src/core/ticket.js";
 import { TicketStore } from "../src/core/ticket-store.js";
+import { CustomTicketStatusParser } from "../src/core/custom-ticket-status.js";
+import { DoneStatuses } from "../src/core/done-statuses.js";
 
 interface TicketSpec {
     readonly id: string;
@@ -174,11 +176,11 @@ describe("a title containing the sort-key separator '|'", () => {
     ]);
 
     it("renders whole in a `ready` row", () => {
-        assert.equal(ReadyCommand.render(TICKETS, NO_OPTIONS), `cc3      [P2][open] - ${PIPED_TITLE}\n`);
+        assert.equal(ReadyCommand.render(TICKETS, NO_OPTIONS, DoneStatuses.NONE), `cc3      [P2][open] - ${PIPED_TITLE}\n`);
     });
 
     it("renders whole in a `blocked` row, blockers still last", () => {
-        assert.equal(BlockedCommand.render(TICKETS, NO_OPTIONS), `aa1      [P1][open] - ${PIPED_TITLE} <- [zz9]\n`);
+        assert.equal(BlockedCommand.render(TICKETS, NO_OPTIONS, DoneStatuses.NONE), `aa1      [P1][open] - ${PIPED_TITLE} <- [zz9]\n`);
     });
 
     it("renders whole in an `ls` row", () => {
@@ -223,20 +225,20 @@ describe("ReadyCommand", () => {
 
     it("lists only tickets whose deps are all closed, priority then id", () => {
         assert.equal(
-            ReadyCommand.render(TICKETS, NO_OPTIONS),
+            ReadyCommand.render(TICKETS, NO_OPTIONS, DoneStatuses.NONE),
             "cc3      [P2][in_progress] - Gamma\ndd4      [P10][open] - Delta\n",
         );
     });
 
     it("filters the result without disturbing dep lookups", () => {
         assert.equal(
-            ReadyCommand.render(TICKETS, ListOptions.parse(["-T", "ui"])),
+            ReadyCommand.render(TICKETS, ListOptions.parse(["-T", "ui"]), DoneStatuses.NONE),
             "cc3      [P2][in_progress] - Gamma\n",
         );
     });
 
     it("ignores --status, as bash does", () => {
-        assert.equal(ReadyCommand.render(TICKETS, ListOptions.parse(["--status=closed"])), ReadyCommand.render(TICKETS, NO_OPTIONS));
+        assert.equal(ReadyCommand.render(TICKETS, ListOptions.parse(["--status=closed"]), DoneStatuses.NONE), ReadyCommand.render(TICKETS, NO_OPTIONS, DoneStatuses.NONE));
     });
 });
 
@@ -249,11 +251,11 @@ describe("BlockedCommand", () => {
     ]);
 
     it("lists only the unresolved blockers of each active ticket", () => {
-        assert.equal(BlockedCommand.render(TICKETS, NO_OPTIONS), "aa1      [P1][open] - Alpha <- [zz9]\n");
+        assert.equal(BlockedCommand.render(TICKETS, NO_OPTIONS, DoneStatuses.NONE), "aa1      [P1][open] - Alpha <- [zz9]\n");
     });
 
     it("filters by assignee", () => {
-        assert.equal(BlockedCommand.render(TICKETS, ListOptions.parse(["-a", "ann"])), "");
+        assert.equal(BlockedCommand.render(TICKETS, ListOptions.parse(["-a", "ann"]), DoneStatuses.NONE), "");
     });
 });
 
@@ -307,7 +309,7 @@ describe("ClosedCommand", () => {
     // Production parses the limit in `render`, before the store is touched, and passes it
     // down; every case here just wants the one its own options carry.
     const renderClosed = (recentFirst: readonly Ticket[], options: ListOptions): string =>
-        ClosedCommand.renderTickets(recentFirst, options, options.rowLimit);
+        ClosedCommand.renderTickets(recentFirst, options, options.rowLimit, DoneStatuses.NONE);
 
     const RECENT_FIRST = ticketsOf([
         { id: "cc3", title: "Gamma", status: "closed", assignee: "ann", tags: ["ui"] },
@@ -321,6 +323,20 @@ describe("ClosedCommand", () => {
             renderClosed(RECENT_FIRST, NO_OPTIONS),
             "cc3      [closed] - Gamma\naa1      [done] - Alpha\ndd4      [closed] - Delta\n",
         );
+    });
+
+    it("lists a ticket in a configured done status", () => {
+        const merged = new DoneStatuses([CustomTicketStatusParser.of("closed__merged")]);
+        const tickets = ticketsOf([{ id: "ee5", title: "Merged", status: "closed__merged" }]);
+        assert.equal(
+            ClosedCommand.renderTickets(tickets, NO_OPTIONS, NO_OPTIONS.rowLimit, merged),
+            "ee5      [closed__merged] - Merged\n",
+        );
+    });
+
+    it("leaves out a custom status the config does not list", () => {
+        const tickets = ticketsOf([{ id: "ee5", title: "Merged", status: "closed__merged" }]);
+        assert.equal(renderClosed(tickets, NO_OPTIONS), "");
     });
 
     it("counts the legacy `done` status as closed", () => {
@@ -400,7 +416,7 @@ describe("ClosedCommand.render", () => {
 
     it("lists the most recently modified file first", () => {
         assert.equal(
-            ClosedCommand.render(new TicketStore(tickets), NO_OPTIONS),
+            ClosedCommand.render(new TicketStore(tickets), NO_OPTIONS, DoneStatuses.NONE),
             "first    [closed] - T first\nsecond   [closed] - T second\nthird    [closed] - T third\n",
         );
     });
@@ -415,7 +431,7 @@ describe("ClosedCommand.render", () => {
         try {
             writeFileSync(join(broken, "no-id.md"), '---\ntitle: "no id here"\n---\n');
             assert.throws(
-                () => ClosedCommand.render(new TicketStore(broken), ListOptions.parse(["--limit=abc"])),
+                () => ClosedCommand.render(new TicketStore(broken), ListOptions.parse(["--limit=abc"]), DoneStatuses.NONE),
                 { message: "--limit must be a whole number of rows, got 'abc'" },
             );
         } finally {

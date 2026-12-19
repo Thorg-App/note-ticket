@@ -3,7 +3,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { dirname, relative } from "node:path";
 
 const GIT_BINARY = "git";
@@ -15,6 +15,20 @@ export type SingleFileCommitResult =
     | { readonly kind: "unchanged" }
     | { readonly kind: "not-a-repo" }
     | { readonly kind: "failed"; readonly detail: string };
+
+/** What `Git.commitAncestry` found out about one commit and one ref in one repository. */
+export type CommitAncestry =
+    | "ancestor"
+    | "not-ancestor"
+    | "missing-repo-dir"
+    | "not-a-repo"
+    | "unknown-commit"
+    | "unknown-ref";
+
+/** `git merge-base --is-ancestor` exits 1 for "no"; any other non-zero is a failure. */
+const NOT_ANCESTOR_EXIT_CODE = 1;
+/** Peels a tag or ref to the commit it names, so `--verify` accepts only commits. */
+const COMMIT_PEEL_SUFFIX = "^{commit}";
 
 /** What bash `$( )` strips from a command's output: trailing newlines, nothing else. */
 const TRAILING_NEWLINES = /\n+$/;
@@ -71,6 +85,52 @@ export class Git {
             return stdout === "" ? undefined : stdout;
         } catch {
             return undefined;
+        }
+    }
+
+    /**
+     * Whether `commit` is reachable from `ref` (`git merge-base --is-ancestor`) in the repository
+     * at `repoDir`, or why that cannot be said. A commit equal to the ref's tip is an ancestor.
+     *
+     * WHY both names are verified first: `merge-base` fails the same way for an unknown commit
+     * and an unknown ref, and the caller must tell the user which of the two to fix.
+     * `--end-of-options` keeps a value starting with `-` from being read as a flag, and the
+     * ancestry check is then run on the RESOLVED full shas only.
+     */
+    static commitAncestry(repoDir: string, commit: string, ref: string): CommitAncestry {
+        if (!Git.isDirectory(repoDir)) {
+            return "missing-repo-dir";
+        }
+        if (Git.repoRoot(repoDir) === undefined) {
+            return "not-a-repo";
+        }
+        const commitSha = Git.verifiedCommit(repoDir, commit);
+        if (commitSha === undefined) {
+            return "unknown-commit";
+        }
+        const refSha = Git.verifiedCommit(repoDir, ref);
+        if (refSha === undefined) {
+            return "unknown-ref";
+        }
+        const result = Git.run(["merge-base", "--is-ancestor", commitSha, refSha], repoDir);
+        // Both commits exist here, so a failure other than "no" is not expected; reporting it as
+        // "not-ancestor" would hide it, so it reads as the commit git could not use.
+        if (result.ok) {
+            return "ancestor";
+        }
+        return result.status === NOT_ANCESTOR_EXIT_CODE ? "not-ancestor" : "unknown-commit";
+    }
+
+    /** The full sha `name` resolves to as a commit, or `undefined`. */
+    private static verifiedCommit(repoDir: string, name: string): string | undefined {
+        return Git.output(["rev-parse", "--verify", "--quiet", "--end-of-options", `${name}${COMMIT_PEEL_SUFFIX}`], repoDir);
+    }
+
+    private static isDirectory(path: string): boolean {
+        try {
+            return statSync(path).isDirectory();
+        } catch {
+            return false;
         }
     }
 
@@ -143,7 +203,7 @@ export class Git {
     private static run(
         args: readonly string[],
         cwd: string,
-    ): { readonly ok: boolean; readonly detail: string } {
+    ): { readonly ok: boolean; readonly status: number | null; readonly detail: string } {
         const result = spawnSync(GIT_BINARY, args, {
             cwd,
             encoding: OUTPUT_ENCODING,
@@ -153,6 +213,6 @@ export class Git {
             .filter((text): text is string => typeof text === "string" && text.trim() !== "")
             .map((text) => text.trim())
             .join("\n");
-        return { ok: result.status === 0, detail };
+        return { ok: result.status === 0, status: result.status, detail };
     }
 }

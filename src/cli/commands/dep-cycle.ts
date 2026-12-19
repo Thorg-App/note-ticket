@@ -1,4 +1,5 @@
 import { DepGraph } from "../../core/dep-graph.js";
+import { TicketStoreRules } from "../../core/ticket-store-rules.js";
 import type { TicketStore } from "../../core/ticket-store.js";
 import { ExitCode } from "../exit-codes.js";
 import { TicketRow } from "../ticket-row.js";
@@ -22,7 +23,8 @@ export class DepCycleCommand {
         if (tickets.length === 0) {
             return ExitCode.SUCCESS;
         }
-        process.stdout.write(DepCycleCommand.render(DepGraph.build(tickets)));
+        const doneStatuses = TicketStoreRules.forStoreRoot(store.storeRoot).doneStatuses;
+        process.stdout.write(DepCycleCommand.render(DepGraph.build(tickets, doneStatuses)));
         return ExitCode.SUCCESS;
     }
 

@@ -6,7 +6,9 @@
 
 import { join } from "node:path";
 
-import { JSON_KEY_FULL_PATH, TicketField } from "./ticket.js";
+import { CUSTOM_TICKET_STATUS_RULE, CustomTicketStatusParser } from "./custom-ticket-status.js";
+import { DoneStatuses } from "./done-statuses.js";
+import { JSON_KEY_FULL_PATH, TICKET_STATUS_CLOSED, type Ticket, TicketField, VALID_TICKET_STATUSES } from "./ticket.js";
 import { TICKET_CONFIG_RELATIVE_PATH, TicketConfig, TicketConfigError } from "./ticket-config.js";
 
 /** Config key: the list of declared fields. */
@@ -17,6 +19,10 @@ export const DEFAULT_ASSIGNEE_FROM_GIT_KEY = "default_assignee_from_git";
 export const TAGS_REQUIRED_KEY = "tags_required";
 /** Config key: `true` commits each ticket change made by `create`, `set` and the status commands. */
 export const COMMIT_TICKET_CHANGES_KEY = "commit_ticket_changes";
+/** Config key: custom statuses that count as closed (`DoneStatuses`). */
+export const DONE_STATUSES_KEY = "done_statuses";
+/** Config key: tags whose tickets MUST NOT be set to plain `closed`. */
+export const PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY = "plain_close_refused_for_tags";
 
 const FIELD_NAME_KEY = "name";
 const FIELD_REQUIRED_KEY = "required";
@@ -24,6 +30,10 @@ const FIELD_REQUIRED_KEY = "required";
 /** Lowercase, so a field name is also a plain `--<name>` flag. */
 const FIELD_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 const FIELD_NAME_RULE = "lowercase [a-z][a-z0-9_]*";
+
+/** One tag as `tags: [a, b]` stores it: no whitespace, comma or bracket, which would split or end the list. */
+const TAG_PATTERN = /^[^\s,[\]]+$/;
+const TAG_RULE = "a non-empty tag without spaces, commas or brackets";
 
 /**
  * Names a declared field MUST NOT take: every frontmatter key this tool writes, the key `query`
@@ -81,7 +91,7 @@ export interface MissingCreateValue {
  */
 export class TicketStoreRules {
     /** A store without a config, or with a config that sets none of the rule keys. */
-    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false);
+    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, DoneStatuses.NONE, []);
 
     private constructor(
         /** The config these rules came from; `undefined` for `NONE`. */
@@ -91,6 +101,9 @@ export class TicketStoreRules {
         readonly defaultAssigneeFromGit: boolean,
         readonly tagsRequired: boolean,
         readonly commitTicketChanges: boolean,
+        readonly doneStatuses: DoneStatuses,
+        /** Tickets carrying any of these tags MUST NOT be set to plain `closed`. */
+        readonly plainCloseRefusedForTags: readonly string[],
     ) {}
 
     /**
@@ -113,6 +126,8 @@ export class TicketStoreRules {
             TicketStoreRules.booleanOf(configPath, config, DEFAULT_ASSIGNEE_FROM_GIT_KEY, true),
             TicketStoreRules.booleanOf(configPath, config, TAGS_REQUIRED_KEY, false),
             TicketStoreRules.booleanOf(configPath, config, COMMIT_TICKET_CHANGES_KEY, false),
+            new DoneStatuses(TicketStoreRules.doneStatusesOf(configPath, config[DONE_STATUSES_KEY])),
+            TicketStoreRules.refusedTagsOf(configPath, config[PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY]),
         );
     }
 
@@ -126,8 +141,22 @@ export class TicketStoreRules {
             this.declaredFields.length > 0 ||
             !this.defaultAssigneeFromGit ||
             this.tagsRequired ||
-            this.commitTicketChanges
+            this.commitTicketChanges ||
+            this.doneStatuses.custom.length > 0 ||
+            this.plainCloseRefusedForTags.length > 0
         );
+    }
+
+    /**
+     * The refused tag that forbids moving `ticket` to `status`, or `undefined` when the move is
+     * allowed. Only plain `closed` is ever refused; a ticket that is ALREADY closed is not
+     * judged here, only a new write of `closed` is.
+     */
+    plainCloseRefusedTag(ticket: Ticket, status: string): string | undefined {
+        if (status !== TICKET_STATUS_CLOSED) {
+            return undefined;
+        }
+        return this.plainCloseRefusedForTags.find((tag) => ticket.hasTag(tag));
     }
 
     /**
@@ -145,6 +174,51 @@ export class TicketStoreRules {
             (field) => field.required && (declaredValues.get(field.name) ?? "") === "",
         );
         return missing === undefined ? undefined : { what: missing.name, flagUsage: `--${missing.name} <value>` };
+    }
+
+    /** WHY built-in names are refused: `closed` is closed already, and `open` as "done" would be a contradiction. */
+    private static doneStatusesOf(configPath: string, value: unknown): DoneStatuses["custom"] {
+        return TicketStoreRules.stringListOf(configPath, DONE_STATUSES_KEY, value).map((status) => {
+            if (VALID_TICKET_STATUSES.some((builtIn) => builtIn === status)) {
+                throw new TicketConfigError(
+                    configPath,
+                    `lists the built-in status "${status}" in "${DONE_STATUSES_KEY}", which takes custom statuses only`,
+                    RULES_FIX_HINT,
+                );
+            }
+            if (!CustomTicketStatusParser.isValid(status)) {
+                throw new TicketConfigError(
+                    configPath,
+                    `lists "${status}" in "${DONE_STATUSES_KEY}"; a custom status may contain only ${CUSTOM_TICKET_STATUS_RULE}`,
+                    RULES_FIX_HINT,
+                );
+            }
+            return CustomTicketStatusParser.of(status);
+        });
+    }
+
+    private static refusedTagsOf(configPath: string, value: unknown): readonly string[] {
+        const tags = TicketStoreRules.stringListOf(configPath, PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY, value);
+        const bad = tags.find((tag) => !TAG_PATTERN.test(tag));
+        if (bad !== undefined) {
+            throw new TicketConfigError(
+                configPath,
+                `lists ${JSON.stringify(bad)} in "${PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY}", which must be ${TAG_RULE}`,
+                RULES_FIX_HINT,
+            );
+        }
+        return tags;
+    }
+
+    /** An absent key is the empty list. */
+    private static stringListOf(configPath: string, key: string, value: unknown): readonly string[] {
+        if (value === undefined) {
+            return [];
+        }
+        if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) {
+            throw new TicketConfigError(configPath, `has "${key}" that is not a list of strings`, RULES_FIX_HINT);
+        }
+        return value as string[];
     }
 
     private static declaredFieldsOf(configPath: string, value: unknown): readonly DeclaredField[] {

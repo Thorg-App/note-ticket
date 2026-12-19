@@ -8,7 +8,8 @@ import { FixedClock } from "../src/core/clock.js";
 import { CustomTicketStatusParser } from "../src/core/custom-ticket-status.js";
 import { TICKET_ID_COUNTER_URL_ENV } from "../src/core/ticket-id-counter.js";
 import { FileTicketManager, TICKET_ID_COUNTER_WARNING_TYPE } from "../src/lib/file-ticket-manager.js";
-import { AmbiguousTicketIdError, TicketNotFoundError } from "../src/lib/ticket-manager-error.js";
+import { TICKET_CONFIG_RELATIVE_PATH } from "../src/core/ticket-config.js";
+import { AmbiguousTicketIdError, PlainCloseRefusedError, TicketNotFoundError } from "../src/lib/ticket-manager-error.js";
 
 const NOW = "2026-08-02T12:00:00Z";
 const ID_A = "nid_aaaaaaaaaaaaaaaaaaaaaaaaa_e";
@@ -322,6 +323,67 @@ describe("FileTicketManager.autoCloseEpics", () => {
         const manager = epicOverTask("closed");
         manager.autoCloseEpics();
         assert.deepEqual(manager.autoCloseEpics(), []);
+    });
+});
+
+/** Writes the store root's `ticket_config.json` (the root holds `_tickets`). */
+function writeStoreConfig(config: Record<string, unknown>): void {
+    const path = join(root, TICKET_CONFIG_RELATIVE_PATH);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, JSON.stringify(config));
+}
+
+describe("FileTicketManager with done_statuses in the store config", () => {
+    // GIVEN a store whose config lists `closed__merged` and an epic over a task in that status
+    function epicOverMergedTask(): FileTicketManager {
+        writeStoreConfig({ done_statuses: ["closed__merged"] });
+        const manager = managerOf();
+        mkdirSync(manager.ticketsDir, { recursive: true });
+        writeFileSync(join(manager.ticketsDir, "task.md"), ticketFileOf(ID_A, "Task", { status: "closed__merged" }));
+        writeFileSync(join(manager.ticketsDir, "epic.md"), ticketFileOf(ID_B, "Epic", { type: "epic", deps: [ID_A] }));
+        return manager;
+    }
+
+    it("autoCloseEpics closes an epic whose deps are in a done status", () => {
+        assert.deepEqual(
+            epicOverMergedTask().autoCloseEpics().map((epic) => epic.id),
+            [ID_B],
+        );
+    });
+
+    it("setStatus to a done status stamps closed_iso", () => {
+        writeStoreConfig({ done_statuses: ["closed__merged"] });
+        const manager = managerOf();
+        manager.create({ title: "Work" });
+        manager.setStatus(ID_A, CustomTicketStatusParser.of("closed__merged"));
+        assert.equal(manager.get(ID_A).frontmatter.getString("closed_iso"), NOW);
+    });
+});
+
+describe("FileTicketManager with plain_close_refused_for_tags in the store config", () => {
+    // GIVEN a store that refuses plain `closed` for `agent-task` tickets, and one such ticket
+    function managerWithAgentTask(): FileTicketManager {
+        writeStoreConfig({ done_statuses: ["closed__merged"], plain_close_refused_for_tags: ["agent-task"] });
+        const manager = managerOf();
+        manager.create({ title: "Work", tags: "agent-task" });
+        return manager;
+    }
+
+    it("setStatus closed throws PlainCloseRefusedError", () => {
+        const manager = managerWithAgentTask();
+        assert.throws(() => manager.setStatus(ID_A, "closed"), PlainCloseRefusedError);
+    });
+
+    it("setStatus closed leaves the ticket as it was", () => {
+        const manager = managerWithAgentTask();
+        assert.throws(() => manager.setStatus(ID_A, "closed"));
+        assert.equal(manager.get(ID_A).status, "open");
+    });
+
+    it("setStatus to a done status is allowed", () => {
+        const manager = managerWithAgentTask();
+        manager.setStatus(ID_A, CustomTicketStatusParser.of("closed__merged"));
+        assert.equal(manager.get(ID_A).status, "closed__merged");
     });
 });
 

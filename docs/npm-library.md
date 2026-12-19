@@ -43,6 +43,8 @@ Installing the package also puts the `ticket` CLI on your bin path. Its usage is
 | **`TicketNotFoundError` / `AmbiguousTicketIdError`** | Id resolution failures. |
 | **`CorruptTicketFileError` / `FileSystemError`** | A `.md` file that is not a ticket / an OS-level failure. |
 | **`DepGraph`** | Dependency graph over a set of tickets: ready, blocked, completed epics, cycles, tree. |
+| **`DoneStatuses`** | Which statuses count as closed: `closed` plus the store config's `done_statuses`. `DepGraph.build` and `EpicAutoClose.closedEpics` take one. |
+| **`TicketStoreRules`** | The store root's config rules (`TicketStoreRules.forStoreRoot(root)`): declared fields, `doneStatuses`, `plainCloseRefusedForTags`, ... |
 | **`TicketRelation`** | The add/remove rules for the `deps` and `links` id arrays. |
 
 Lower-level pieces (`TicketStore`, `TicketsDirectory`, `IdResolver`, `TicketId`, `Frontmatter`,
@@ -91,7 +93,7 @@ const manager = FileTicketManager.forDirectory(tmpDir, {
 | `list()` | `readonly Ticket[]` | Every ticket, byte-wise path order — the order `ticket ls` / `query` use. |
 | `get(id)` | `Ticket` | Partial ids allowed; see **Id resolution**. |
 | `create(input)` | `Ticket` | Writes a new file at the TOP level of the tickets dir. |
-| `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed). |
+| `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed: `closed` or one of the store config's `done_statuses`). Throws `PlainCloseRefusedError` for `closed` on a ticket with a refused tag. |
 | `autoCloseEpics()` | `readonly Ticket[]` | Closes every epic whose deps are all closed; see **Epics**. |
 | `addNote(id, note)` | `void` | APPENDS a timestamped note under `## Notes`; touches nothing else. |
 | `save(ticket)` | `void` | Persists a ticket you edited through the `with…` accessors. |
@@ -186,8 +188,10 @@ for (const epic of manager.autoCloseEpics()) {
 - Every ticket a run closes carries the same `closed_iso`: one call is one event.
 - `DepGraph.ready()` **excludes epics**, so an epic never shows up as actionable work.
   `DepGraph.completedEpics()` is the preview — exactly what a single round would close —
-  and `EpicAutoClose.closedEpics(tickets, nowIso)` is the whole pure computation, for
+  and `EpicAutoClose.closedEpics(tickets, nowIso, doneStatuses)` is the whole pure computation, for
   previewing a full run without writing anything.
+- A dependency counts as closed when its status is `closed` or one of the store config's
+  `done_statuses` (see below).
 
 ## `Ticket`
 
@@ -255,12 +259,15 @@ both sides; if you use `TicketRelation.LINK` directly, so must you.
 ## `DepGraph`
 
 Build one over any set of tickets and ask graph questions. Ids that no ticket carries are
-treated as **not closed**, so a dangling dependency keeps blocking.
+treated as **not closed**, so a dangling dependency keeps blocking. "Closed" means a status
+the `DoneStatuses` you pass counts as closed: `closed`, plus the store config's
+`done_statuses`. Pass `DoneStatuses.NONE` for `closed` alone.
 
 ```typescript
-import { DepGraph } from "note-ticket";
+import { DepGraph, TicketStoreRules } from "note-ticket";
 
-const graph = DepGraph.build(manager.list());
+const { doneStatuses } = TicketStoreRules.forStoreRoot(storeRoot);  // the dir holding _tickets
+const graph = DepGraph.build(manager.list(), doneStatuses);
 
 graph.ready();                  // readonly Ticket[]      open/in_progress NON-EPIC, every dep closed
 graph.completedEpics();         // readonly Ticket[]      open/in_progress epics, >=1 dep, all closed
@@ -286,6 +293,7 @@ not text: render one line as `prefix + connector + <whatever you want to show>`.
 | `MissingTicketIdError` | A `.md` file parsed but has no `id`. | `path` |
 | `MissingFrontmatterBlockError` | A `.md` file has no readable frontmatter block (CRLF files land here, and the message says so). | `path` |
 | `FileSystemError` | The OS refused a read/write/list (EACCES, EROFS, ENOSPC, …). | `path`, `code` |
+| `PlainCloseRefusedError` | `setStatus(id, "closed")` on a ticket carrying a tag the store config lists in `plain_close_refused_for_tags`. Nothing is written. | `ticketId`, `tag`, `allowedStatuses` (the config's `done_statuses`) |
 | `TicketConfigError` | A shared-store config is not a JSON object or holds a non-boolean flag (`forRepository`, `TicketsDirectory.resolve`). | `configPath` |
 
 `MissingTicketIdError` and `MissingFrontmatterBlockError` share the abstract base

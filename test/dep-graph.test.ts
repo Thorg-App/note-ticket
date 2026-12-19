@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { DepGraph, type TreeRow } from "../src/core/dep-graph.js";
+import { DoneStatuses } from "../src/core/done-statuses.js";
+import { CustomTicketStatusParser } from "../src/core/custom-ticket-status.js";
 import { Ticket } from "../src/core/ticket.js";
 
 interface TicketSpec {
@@ -15,7 +17,7 @@ interface TicketSpec {
 }
 
 /** Builds tickets from specs, in the given order (= enumeration order). */
-function graphOf(specs: readonly TicketSpec[]): DepGraph {
+function graphOf(specs: readonly TicketSpec[], doneStatuses: DoneStatuses = DoneStatuses.NONE): DepGraph {
     return DepGraph.build(
         specs.map((spec) => {
             const lines = [
@@ -37,6 +39,7 @@ function graphOf(specs: readonly TicketSpec[]): DepGraph {
             lines.push("---", "");
             return Ticket.parse(`/t/${spec.id}.md`, lines.join("\n"));
         }),
+        doneStatuses,
     );
 }
 
@@ -55,7 +58,7 @@ describe("DepGraph.build", () => {
     });
 
     it("drops files without an id", () => {
-        const graph = DepGraph.build([Ticket.parse("/t/x.md", "---\ntitle: \"x\"\n---\n")]);
+        const graph = DepGraph.build([Ticket.parse("/t/x.md", "---\ntitle: \"x\"\n---\n")], DoneStatuses.NONE);
         assert.deepEqual(idsOf(graph.tickets()), []);
     });
 
@@ -63,7 +66,7 @@ describe("DepGraph.build", () => {
         const graph = DepGraph.build([
             Ticket.parse("/t/first.md", '---\nid: a\ntitle: "first"\n---\n'),
             Ticket.parse("/t/second.md", '---\nid: a\ntitle: "second"\n---\n'),
-        ]);
+        ], DoneStatuses.NONE);
         assert.equal(graph.get("a")?.title, "second");
     });
 
@@ -616,5 +619,51 @@ describe("DepGraph.blockerIdsOf", () => {
 
     it("is empty for a ticket with no dependencies", () => {
         assert.deepEqual(graph.blockerIdsOf("open-dep"), []);
+    });
+});
+
+describe("DepGraph with configured done statuses", () => {
+    // GIVEN a store whose config lists `closed__merged` under done_statuses
+    const MERGED = new DoneStatuses([CustomTicketStatusParser.of("closed__merged")]);
+
+    it("a dependency in a done status no longer blocks: the dependent is ready", () => {
+        const graph = graphOf([{ id: "a", deps: ["b"] }, { id: "b", status: "closed__merged" }], MERGED);
+        assert.deepEqual(idsOf(graph.ready()), ["a"]);
+    });
+
+    it("a dependency in a done status is not listed as a blocker", () => {
+        const graph = graphOf([{ id: "a", deps: ["b"] }, { id: "b", status: "closed__merged" }], MERGED);
+        assert.deepEqual(graph.blocked(), []);
+    });
+
+    it("a custom status the config does not list still blocks", () => {
+        const graph = graphOf([{ id: "a", deps: ["b"] }, { id: "b", status: "p2" }], MERGED);
+        assert.deepEqual(graph.blockerIdsOf("a"), ["b"]);
+    });
+
+    it("without the config the same status blocks, as before", () => {
+        const graph = graphOf([{ id: "a", deps: ["b"] }, { id: "b", status: "closed__merged" }]);
+        assert.deepEqual(graph.blockerIdsOf("a"), ["b"]);
+    });
+
+    it("an epic whose deps are all in done statuses is completed", () => {
+        const graph = graphOf(
+            [{ id: "e", type: "epic", deps: ["b"] }, { id: "b", status: "closed__merged" }],
+            MERGED,
+        );
+        assert.deepEqual(idsOf(graph.completedEpics()), ["e"]);
+    });
+
+    it("a ticket in a done status is left out of the cycle population", () => {
+        const graph = graphOf(
+            [{ id: "a", deps: ["b"] }, { id: "b", status: "closed__merged", deps: ["a"] }],
+            MERGED,
+        );
+        assert.deepEqual(graph.excludingClosed().cycles(), []);
+    });
+
+    it("a ticket in a done status is not an active dependent", () => {
+        const graph = graphOf([{ id: "a", status: "closed__merged", deps: ["b"] }, { id: "b" }], MERGED);
+        assert.deepEqual(graph.activeDependents("b"), []);
     });
 });

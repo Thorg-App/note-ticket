@@ -110,7 +110,9 @@ Without them every command behaves as described elsewhere on this page.
   "fields": [{"name": "leader"}, {"name": "mechanic", "required": true}],
   "default_assignee_from_git": false,
   "tags_required": true,
-  "commit_ticket_changes": true
+  "commit_ticket_changes": true,
+  "done_statuses": ["closed__merged-master", "closed__dropped"],
+  "plain_close_refused_for_tags": ["agent-task"]
 }
 ```
 
@@ -141,7 +143,18 @@ Without them every command behaves as described elsewhere on this page.
     written, a `Warning: ...` with git's output goes to stderr, and the exit code is **3**.
   - The ticket is not in a git repo: a warning, no commit, exit 0.
   - `add-note` and `edit` do not commit.
-- A bad rule (wrong type, bad or reserved field name, a field declared twice) fails every
+- `done_statuses` (default none): custom statuses that count as closed. Each entry MUST follow
+  the custom-status rule (see "Custom statuses") and MUST NOT be a built-in status. A ticket in
+  one of them no longer blocks its dependents (`ready`, `blocked`, `dep cycle`, `show`), counts
+  for `auto-close-epics`, is listed by `closed`, and gets `closed_iso` when set. Any other
+  custom status still blocks.
+- `plain_close_refused_for_tags` (default none): `close <id>` and `status <id> closed` fail
+  (exit 1, file unchanged) on a ticket carrying any listed tag, and `promote --to closed` skips
+  it with a warning. The error names the way out:
+  `Error: ticket tid_1_e is tagged 'agent-task'; plain 'closed' is refused for it. Close it with one of: closed__merged-master, closed__dropped (ticket status tid_1_e <status>)`.
+  With no `done_statuses` it says so instead. Tickets that are already closed are left as they are.
+- A bad rule (wrong type, bad or reserved field name, a field declared twice, a bad done status
+  or tag) fails every
   command with `Error: ticket config <path> …`, like a broken shared-store flag. Help still prints.
 
 `ticket help` and `ticket --help-full-cli` list the store's rules under the tickets directory.
@@ -212,6 +225,37 @@ Besides `open`, `in_progress`, `closed` and `punted`, `status <id> <status>` acc
 name such as `p2` or `backlog` — letters, digits, `_` and `-`, starting with a letter or digit.
 A ticket in a custom status is **not open**: `ready` and `blocked` never list it, and (like
 `punted`) it keeps blocking the tickets that depend on it. `ls --status=p2` and `query` find it.
+A custom status the store config lists in `done_statuses` is the exception: it counts as closed
+(see "Store rules").
+
+## Promote tickets whose commits are merged
+
+```bash
+ticket promote --from closed__merged-leader --to closed__merged-master \
+  --commits-field merged_commits --into origin/master
+```
+
+All four flags are required (`--flag value` or `--flag=value`); a missing one is a usage error.
+`--from` and `--to` follow the `status` rules and MUST differ. The command looks at every ticket whose status is
+`--from` and reads its `--commits-field` frontmatter key (any key, declared in `fields` or not):
+
+- Entries are `<repo dir>:<sha>`, the dir relative to the directory holding `_tickets` (`.` for
+  that directory's own repo), e.g. `merged_commits: [app:1a2b3c4, docs:5d6e7f8]` or one scalar
+  `merged_commits: app:1a2b3c4`. The sha is hex, abbreviated or full.
+- The ticket moves to `--to` when EVERY entry is an ancestor of `--into` in its repo
+  (`git -C <dir> merge-base --is-ancestor <sha> <ref>`), stamped like `status` does
+  (`status_updated_iso`, `closed_iso` for a closed or done status) and committed when
+  `commit_ticket_changes` is on (message `ticket: promote <to> <id> "<title>"`).
+- stdout gets one `<id> [<status>] <title>` line per promoted ticket, nothing else. A second
+  run promotes nothing.
+- A ticket with no entries, or with an entry not yet in the ref, stays as it is, silently.
+- A missing repo dir, a dir outside any git repo, an unknown sha, an unknown ref, or a
+  malformed entry (no `:`, or not a hex sha) prints
+  `Warning: ticket <id> <field> entry '<entry>': <what is wrong>. It stays <from>.` on stderr;
+  the ticket stays as it is and the other tickets are still processed. Exit 0.
+- `--to closed` on a ticket with a tag in `plain_close_refused_for_tags`: a warning, the ticket
+  stays.
+- Exit 3 when `commit_ticket_changes` could not commit a promoted ticket (as for `status`).
 
 ## Profile
 

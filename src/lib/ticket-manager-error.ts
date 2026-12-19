@@ -24,3 +24,24 @@ export class AmbiguousTicketIdError extends Error {
         this.name = new.target.name;
     }
 }
+
+/**
+ * `setStatus(id, "closed")` on a ticket whose tag the store's config lists under
+ * `plain_close_refused_for_tags`. Nothing was written.
+ */
+export class PlainCloseRefusedError extends Error {
+    constructor(
+        readonly ticketId: string,
+        /** The configured tag the ticket carries. */
+        readonly tag: string,
+        /** The store's `done_statuses`: what to close the ticket with instead. May be empty. */
+        readonly allowedStatuses: readonly string[],
+    ) {
+        const fix =
+            allowedStatuses.length === 0
+                ? "The store lists no done_statuses to close it with: add them to its ticket_config.json, or remove the tag."
+                : `Close it with one of: ${allowedStatuses.join(", ")}.`;
+        super(`ticket ${ticketId} is tagged '${tag}'; plain 'closed' is refused for it. ${fix}`);
+        this.name = new.target.name;
+    }
+}

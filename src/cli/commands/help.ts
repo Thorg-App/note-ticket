@@ -125,15 +125,23 @@ or move it into any non-hidden subfolder.
     --parent               Parent ticket ID
     --tags                 Comma-separated tags (e.g., --tags ui,backend,urgent)
   start <id>               Set status to in_progress
-  close <id>               Set status to closed
+  close <id>               Set status to closed (refused for a ticket carrying a tag the
+                           store lists in "plain_close_refused_for_tags")
   reopen <id>              Set status to open
   status <id> <status>     Update status (open|in_progress|closed|punted), or a custom
-                           name like p2 that ready/blocked never pick up
+                           name like p2 that ready/blocked never pick up. A custom name the
+                           store's ticket_config.json lists in "done_statuses" counts as closed
   profile <id> <profile>   Set processing profile (standard|higher)
   set <id> <field> [value] Set assignee or a field the store's ticket_config.json declares
                            ("fields"); no value removes it. Declared fields also take
                            create --<field> <value> and ls|ready|blocked|closed --<field>=X
   auto-close-epics         Close every epic whose dependencies are all closed
+  promote --from <status> --to <status> --commits-field <field> --into <ref>
+                           Set --to on every --from ticket whose <field> entries
+                           (<repo dir>:<sha>, dir relative to the directory holding
+                           _tickets; a list or one value) are ALL ancestors of <ref> in
+                           their repo. Prints <id> [<status>] <title> per promoted ticket;
+                           an entry git cannot check warns and leaves the ticket as it is
   dep <id> <dep-id>        Add dependency (id depends on dep-id)
   dep tree [--full] <id>   Show dependency tree (--full disables dedup)
   dep cycle                Find dependency cycles in open tickets

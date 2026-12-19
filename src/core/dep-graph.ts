@@ -4,9 +4,11 @@
  *
  * `deps` edges point from a ticket to what it waits on. An UNKNOWN dependency id
  * counts as not-closed, i.e. it blocks — a dangling reference must never make a
- * ticket look actionable.
+ * ticket look actionable. "Closed" is `DoneStatuses.countsAsClosed`: `closed` plus the
+ * store's configured done statuses.
  */
 
+import type { DoneStatuses } from "./done-statuses.js";
 import { type Ticket, TICKET_STATUS_IN_PROGRESS, TICKET_STATUS_OPEN } from "./ticket.js";
 
 /** Tree-drawing pieces; the CLI renders `prefix + connector + <node text>`. */
@@ -67,25 +69,34 @@ class TicketOrder {
 }
 
 export class DepGraph {
-    private constructor(private readonly byId: ReadonlyMap<string, Ticket>) {}
+    private constructor(
+        private readonly byId: ReadonlyMap<string, Ticket>,
+        private readonly doneStatuses: DoneStatuses,
+    ) {}
 
     /**
      * Index tickets by id. Files without an `id` are not tickets and are dropped;
      * on a duplicate id the last file in enumeration order wins, matching bash.
+     *
+     * WHY `doneStatuses` is required: a caller that forgot the store's config would silently
+     * treat its done statuses as blocking; a compile error is the cheaper failure.
      */
-    static build(tickets: readonly Ticket[]): DepGraph {
+    static build(tickets: readonly Ticket[], doneStatuses: DoneStatuses): DepGraph {
         const byId = new Map<string, Ticket>();
         for (const ticket of tickets) {
             if (ticket.id !== "") {
                 byId.set(ticket.id, ticket);
             }
         }
-        return new DepGraph(byId);
+        return new DepGraph(byId, doneStatuses);
     }
 
     /** Subgraph of non-closed tickets — the population `dep cycle` reports on. */
     excludingClosed(): DepGraph {
-        return DepGraph.build([...this.byId.values()].filter((ticket) => !ticket.isClosed));
+        return DepGraph.build(
+            [...this.byId.values()].filter((ticket) => !this.isTicketClosed(ticket)),
+            this.doneStatuses,
+        );
     }
 
     get(id: string): Ticket | undefined {
@@ -103,7 +114,8 @@ export class DepGraph {
 
     /** An unknown id is NOT closed, so a dangling dependency keeps blocking. */
     isClosed(id: string): boolean {
-        return this.byId.get(id)?.isClosed ?? false;
+        const ticket = this.byId.get(id);
+        return ticket !== undefined && this.isTicketClosed(ticket);
     }
 
     depsOf(id: string): readonly string[] {
@@ -156,7 +168,7 @@ export class DepGraph {
 
     /** Tickets that depend on `id` and are still open — what closing `id` unblocks. */
     activeDependents(id: string): readonly Ticket[] {
-        return this.tickets().filter((ticket) => !ticket.isClosed && ticket.deps.includes(id));
+        return this.tickets().filter((ticket) => !this.isTicketClosed(ticket) && ticket.deps.includes(id));
     }
 
     /** Tickets whose `parent` is `id`. */
@@ -187,6 +199,10 @@ export class DepGraph {
             return [];
         }
         return new TreeLayout(this, rootId, options).rows();
+    }
+
+    private isTicketClosed(ticket: Ticket): boolean {
+        return this.doneStatuses.countsAsClosed(ticket.status);
     }
 
     private hasEveryDepClosed(ticket: Ticket): boolean {

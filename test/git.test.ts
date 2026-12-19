@@ -83,3 +83,64 @@ describe("Git", () => {
         assert.equal(Git.repoRoot(realpathSync(tmpdir())), undefined);
     });
 });
+
+describe("Git.commitAncestry", () => {
+    // GIVEN a repo with `base` on main and `ahead` only on a side branch
+    let root: string;
+    let base: string;
+    let ahead: string;
+    const git = (args: readonly string[]): string =>
+        execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+
+    before(() => {
+        root = realpathSync(mkdtempSync(join(tmpdir(), "ticket-git-ancestry-test-")));
+        git(["init", "--quiet", "--initial-branch=main"]);
+        git(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "base"]);
+        base = git(["rev-parse", "HEAD"]);
+        git(["checkout", "--quiet", "-b", "side"]);
+        git(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "ahead"]);
+        ahead = git(["rev-parse", "HEAD"]);
+        git(["checkout", "--quiet", "main"]);
+    });
+
+    after(() => {
+        rmSync(root, { recursive: true, force: true });
+    });
+
+    it("GIVEN a commit in the ref THEN ancestor", () => {
+        assert.equal(Git.commitAncestry(root, base, "main"), "ancestor");
+    });
+
+    it("GIVEN an abbreviated sha in the ref THEN ancestor", () => {
+        assert.equal(Git.commitAncestry(root, base.slice(0, 7), "main"), "ancestor");
+    });
+
+    it("GIVEN a commit not in the ref THEN not-ancestor", () => {
+        assert.equal(Git.commitAncestry(root, ahead, "main"), "not-ancestor");
+    });
+
+    it("GIVEN an unknown sha THEN unknown-commit", () => {
+        assert.equal(Git.commitAncestry(root, "deadbeef", "main"), "unknown-commit");
+    });
+
+    it("GIVEN an unknown ref THEN unknown-ref", () => {
+        assert.equal(Git.commitAncestry(root, base, "no-such-branch"), "unknown-ref");
+    });
+
+    it("GIVEN a ref that looks like a flag THEN unknown-ref, not a git option", () => {
+        assert.equal(Git.commitAncestry(root, base, "--all"), "unknown-ref");
+    });
+
+    it("GIVEN a missing directory THEN missing-repo-dir", () => {
+        assert.equal(Git.commitAncestry(join(root, "missing"), base, "main"), "missing-repo-dir");
+    });
+
+    it("GIVEN a directory outside any repo THEN not-a-repo", () => {
+        const outside = realpathSync(mkdtempSync(join(tmpdir(), "ticket-git-no-repo-")));
+        try {
+            assert.equal(Git.commitAncestry(outside, base, "main"), "not-a-repo");
+        } finally {
+            rmSync(outside, { recursive: true, force: true });
+        }
+    });
+});
