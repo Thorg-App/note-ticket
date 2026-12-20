@@ -33,9 +33,10 @@ export class PlainCloseRefusal {
                 `"${DONE_STATUSES_KEY}" to close it with. Add them to that config, or remove the tag from the ticket`
             );
         }
+        const hint = rules.plainCloseHint === "" ? "" : `\n${rules.plainCloseHint}`;
         return (
             `${problem}. Close it with one of: ${allowed.join(", ")} ` +
-            `(${programName} status ${ticket.id} <status>)`
+            `(${programName} status ${ticket.id} <status>)${hint}`
         );
     }
 }

@@ -24,6 +24,9 @@ export const DONE_STATUSES_KEY = "done_statuses";
 /** Config key: tags whose tickets MUST NOT be set to plain `closed`. */
 export const PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY = "plain_close_refused_for_tags";
 
+/** Config key: free text appended to the plain-close refusal (e.g. when to use each done status). */
+export const PLAIN_CLOSE_HINT_KEY = "plain_close_hint";
+
 const FIELD_NAME_KEY = "name";
 const FIELD_REQUIRED_KEY = "required";
 
@@ -91,7 +94,7 @@ export interface MissingCreateValue {
  */
 export class TicketStoreRules {
     /** A store without a config, or with a config that sets none of the rule keys. */
-    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, DoneStatuses.NONE, []);
+    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, DoneStatuses.NONE, [], "");
 
     private constructor(
         /** The config these rules came from; `undefined` for `NONE`. */
@@ -104,6 +107,8 @@ export class TicketStoreRules {
         readonly doneStatuses: DoneStatuses,
         /** Tickets carrying any of these tags MUST NOT be set to plain `closed`. */
         readonly plainCloseRefusedForTags: readonly string[],
+        /** Text appended to the plain-close refusal; empty for none. */
+        readonly plainCloseHint: string,
     ) {}
 
     /**
@@ -128,6 +133,7 @@ export class TicketStoreRules {
             TicketStoreRules.booleanOf(configPath, config, COMMIT_TICKET_CHANGES_KEY, false),
             new DoneStatuses(TicketStoreRules.doneStatusesOf(configPath, config[DONE_STATUSES_KEY])),
             TicketStoreRules.refusedTagsOf(configPath, config[PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY]),
+            TicketStoreRules.hintOf(configPath, config[PLAIN_CLOSE_HINT_KEY]),
         );
     }
 
@@ -195,6 +201,16 @@ export class TicketStoreRules {
             }
             return CustomTicketStatusParser.of(status);
         });
+    }
+
+    private static hintOf(configPath: string, value: unknown): string {
+        if (value === undefined) {
+            return "";
+        }
+        if (typeof value !== "string") {
+            throw new TicketConfigError(configPath, `"${PLAIN_CLOSE_HINT_KEY}" must be a string`, RULES_FIX_HINT);
+        }
+        return value;
     }
 
     private static refusedTagsOf(configPath: string, value: unknown): readonly string[] {

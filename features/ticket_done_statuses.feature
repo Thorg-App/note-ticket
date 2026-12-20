@@ -72,6 +72,15 @@ Feature: Done statuses and plain-close refusal from ticket_config.json
     Then the exit code should be 1
     And stderr should contain "Error: ticket dep-002 is tagged 'agent-task'; plain 'closed' is refused for it. Close it with one of: closed__merged, closed__dropped (ticket status dep-002 <status>)"
 
+  Scenario: the refusal appends the config's plain_close_hint
+    Given a ticket config in "." with content
+      """
+      {"done_statuses": ["closed__merged", "closed__dropped"], "plain_close_refused_for_tags": ["agent-task"], "plain_close_hint": "closed__merged-leader-master: only on a leader branch"}
+      """
+    And ticket "dep-002" has frontmatter line "tags: [agent-task]"
+    When I run "ticket close dep-002"
+    Then stderr should contain "closed__merged-leader-master: only on a leader branch"
+
   Scenario: status closed on a ticket with a refused tag leaves the file unchanged
     Given ticket "dep-002" has frontmatter line "tags: [ui, agent-task]"
     And I remember the file of ticket "dep-002"

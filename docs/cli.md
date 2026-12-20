@@ -152,6 +152,7 @@ Without them every command behaves as described elsewhere on this page.
   (exit 1, file unchanged) on a ticket carrying any listed tag, and `promote --to closed` skips
   it with a warning. The error names the way out:
   `Error: ticket tid_1_e is tagged 'agent-task'; plain 'closed' is refused for it. Close it with one of: closed__merged-master, closed__dropped (ticket status tid_1_e <status>)`.
+  `plain_close_hint` (default none): text appended on a new line to that error.
   With no `done_statuses` it says so instead. Tickets that are already closed are left as they are.
 - A bad rule (wrong type, bad or reserved field name, a field declared twice, a bad done status
   or tag) fails every
