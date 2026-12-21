@@ -32,6 +32,20 @@ Feature: Ticket Status Management
     And the output should be "Updated test-0001 -> punted"
     And ticket "test-0001" should have field "status" with value "punted"
 
+  # queued: handed off, waiting for a free agent, a slot or its deps; no agent works on it yet
+  # (in_progress means one does). Built in so help names it.
+  Scenario: Set status to queued
+    When I run "ticket status test-0001 queued"
+    Then the command should succeed
+    And the output should be "Updated test-0001 -> queued"
+    And ticket "test-0001" should have field "status" with value "queued"
+
+  Scenario: A typo of a built-in status is refused, not written as a custom status
+    When I run "ticket status test-0001 queud"
+    Then the command should fail
+    And the output should contain "'queud' looks like the built-in status 'queued'"
+    And ticket "test-0001" should have field "status" with value "open"
+
   Scenario: Punting a closed ticket removes closed_iso
     When I run "ticket close test-0001"
     Then the command should succeed
@@ -64,7 +78,7 @@ Feature: Ticket Status Management
     When I run "ticket status test-0001 in:valid"
     Then the command should fail
     And the output should contain "Error: invalid status 'in:valid'"
-    And the output should contain "open in_progress closed punted"
+    And the output should contain "open in_progress closed punted queued"
 
   Scenario: Invalid status value names the custom status rule
     When I run "ticket status test-0001 in:valid"
@@ -96,7 +110,7 @@ Feature: Ticket Status Management
     When I run "ticket status"
     Then the command should fail
     And stderr should contain "status <id> <status>"
-    And stderr should contain "Valid statuses: open in_progress closed punted, or a custom status (e.g. p2)"
+    And stderr should contain "Valid statuses: open in_progress closed punted queued, or a custom status (e.g. p2)"
 
   Scenario: Status command with an id but no status prints usage
     When I run "ticket status test-0001"

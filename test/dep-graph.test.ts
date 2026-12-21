@@ -123,6 +123,10 @@ describe("DepGraph.ready", () => {
         assert.deepEqual(idsOf(graphOf([{ id: "a", status: "punted" }]).ready()), []);
     });
 
+    it("excludes a queued ticket", () => {
+        assert.deepEqual(idsOf(graphOf([{ id: "a", status: "queued" }]).ready()), []);
+    });
+
     it("excludes an open ticket with a punted dependency", () => {
         const graph = graphOf([{ id: "a", deps: ["b"] }, { id: "b", status: "punted" }]);
         assert.deepEqual(idsOf(graph.ready()), []);
@@ -320,6 +324,11 @@ describe("DepGraph.blocked", () => {
     it("counts a dependency in an unrecognized status as a blocker of an open ticket", () => {
         const oddBlocker = graphOf([{ id: "a", deps: ["b"] }, { id: "b", status: "in_review" }]);
         assert.deepEqual(oddBlocker.blocked()[0]?.blockerIds, ["b"]);
+    });
+
+    it("counts a queued dependency as a blocker of an open ticket", () => {
+        const queuedBlocker = graphOf([{ id: "a", deps: ["b"] }, { id: "b", status: "queued" }]);
+        assert.deepEqual(queuedBlocker.blocked()[0]?.blockerIds, ["b"]);
     });
 
     it("excludes a punted ticket even with open dependencies", () => {

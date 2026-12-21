@@ -199,6 +199,16 @@ export class TicketStoreRules {
                     RULES_FIX_HINT,
                 );
             }
+            // WHY not TicketStatusLookalikeError's text: its "Use '<built-in>'" is refused here (above).
+            const builtIn = CustomTicketStatusParser.builtInLookalikeOf(status);
+            if (builtIn !== undefined) {
+                throw new TicketConfigError(
+                    configPath,
+                    `lists "${status}" in "${DONE_STATUSES_KEY}", which looks like the built-in status '${builtIn}'; ` +
+                        "pick a custom name that is not this close to a built-in status",
+                    RULES_FIX_HINT,
+                );
+            }
             return CustomTicketStatusParser.of(status);
         });
     }

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Built-in `queued` status (`TICKET_STATUS_QUEUED`): handed off, waiting for a free agent, a slot or its deps, with no one on it yet (`in_progress`: someone works on it now). It behaves as before as a custom status: `ready`/`blocked` skip it and it still blocks its dependents. `ticket help` and `--help-full-cli` name it. A custom status within 1 edit of a built-in one, ignoring case (`queud`, `Queued`, `inprogress`), is now refused as a typo by `status`, `promote` and `done_statuses`; library: `CustomTicketStatusParser.of` throws the new `TicketStatusLookalikeError`.
 - Store rules in `ticket_config.json` (the config of the directory holding `_tickets`), all optional; without them nothing changes:
   - `fields`: declared frontmatter fields. `create --<field> <value>` writes them (config order, before `tags`), `required: true` makes `create` refuse a ticket without one, and `ls`/`ready`/`blocked`/`closed` filter with `--<field>=X` / `--<field> X`.
   - `tags_required`: `create` refuses a ticket without `--tags` (exit 1, nothing written, no id claimed).
@@ -23,6 +24,8 @@
 - New `punted` status (`ticket status <id> punted`): the ticket is deferred to the future. A punted ticket is not listed by `ready`/`blocked`, still appears in status-unfiltered listings (`ls`, `query`), and — unlike `closed` — keeps blocking tickets that depend on it.
 
 ### Changed
+- **Config, BREAKING:** a `ticket_config.json` that lists `queued` in `done_statuses`, or a name within 1 edit of a built-in status, ignoring case (`queud`, `Closed`), now fails to load (built-in names and their near misses are refused there). Remove or rename it.
+- **BREAKING:** `status`/`promote` refuse a custom name within 1 edit of a built-in status, also one already on disk (`queue`, `close`, `Open`). `reopen` and `pinned` (2 edits away) still pass.
 - **Library, BREAKING:** `DepGraph.build(tickets, doneStatuses)` and `EpicAutoClose.closedEpics(tickets, now, doneStatuses)` take the statuses that count as closed; pass `TicketStoreRules.forStoreRoot(root).doneStatuses`, or `DoneStatuses.NONE` for the old behavior. `DoneStatuses` and `TicketStoreRules` are now exported. `FileTicketManager.setStatus`/`autoCloseEpics` read the store root's config on each call.
 - **New ticket ids are `tid_<N>_e`**, with `N` claimed from a shared counter service, instead of `nid_<25 random chars>_e`. When the counter is unreachable, slow (3 s timeout) or answers badly, `create` still succeeds with a random `tid_<14 chars>_e` id and prints one warning on stderr. `TICKET_ID_COUNTER_URL` overrides the counter URL; an empty value turns the counter off. Existing `nid_` tickets keep working. **Library behavior change:** `FileTicketManager` uses the same rule by default: `FileTicketManager.create` claims from the counter (blocking up to ~3 s) and raises a `process.emitWarning` of type `TICKET_ID_COUNTER_WARNING_TYPE` on fallback; pass `newTicketId` to override (`TicketId.generate()` now returns random `tid_` ids).
 - **An id argument made only of digits names `tid_<digits>_e` exactly** (`ticket close 7`, `007` too), CLI and library alike. Digits never match a substring any more: `12` no longer finds `tid_123_e` or `abc-1234`.

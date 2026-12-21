@@ -220,12 +220,20 @@ Every command that writes a status — `status`, `start`, `close`, `reopen` and
 already had that status. `closed_iso` exists exactly while a ticket is closed: closing sets
 it, and any other status removes it.
 
+## Queued
+
+`queued` means the ticket is handed off and waits for a free agent, a slot or its deps: no one
+works on it yet (`in_progress` means someone does). Like `punted`, `ready` and `blocked` never
+list it, and it keeps blocking the tickets that depend on it. `ls --status=queued` finds it.
+
 ## Custom statuses
 
-Besides `open`, `in_progress`, `closed` and `punted`, `status <id> <status>` accepts a custom
+Besides `open`, `in_progress`, `closed`, `punted` and `queued`, `status <id> <status>` accepts a custom
 name such as `p2` or `backlog` — letters, digits, `_` and `-`, starting with a letter or digit.
 A ticket in a custom status is **not open**: `ready` and `blocked` never list it, and (like
 `punted`) it keeps blocking the tickets that depend on it. `ls --status=p2` and `query` find it.
+A name within 1 edit of a built-in status, ignoring case (`queud`, `Queued`, `inprogress`),
+is refused as a typo: the error names the built-in status it looks like.
 A custom status the store config lists in `done_statuses` is the exception: it counts as closed
 (see "Store rules").
 

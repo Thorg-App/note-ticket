@@ -21,6 +21,12 @@ export const TICKET_STATUS_DONE = "done";
  * either — a punted dependency still blocks its dependents.
  */
 export const TICKET_STATUS_PUNTED = "punted";
+/**
+ * Handed off, waiting for a free agent, a slot or its deps; no one works on it yet (`in_progress`
+ * means someone does). Like `punted`: NOT active (`ready`/`blocked` skip it), and a queued
+ * dependency still blocks its dependents.
+ */
+export const TICKET_STATUS_QUEUED = "queued";
 
 /** The built-in statuses. `TicketStatus` also admits a validated `CustomTicketStatus`. */
 export const VALID_TICKET_STATUSES = [
@@ -28,6 +34,7 @@ export const VALID_TICKET_STATUSES = [
     TICKET_STATUS_IN_PROGRESS,
     TICKET_STATUS_CLOSED,
     TICKET_STATUS_PUNTED,
+    TICKET_STATUS_QUEUED,
 ] as const;
 
 /** One of `VALID_TICKET_STATUSES`. */

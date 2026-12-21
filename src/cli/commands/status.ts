@@ -1,4 +1,8 @@
-import { CUSTOM_TICKET_STATUS_RULE, CustomTicketStatusParser } from "../../core/custom-ticket-status.js";
+import {
+    CUSTOM_TICKET_STATUS_RULE,
+    CustomTicketStatusParser,
+    TicketStatusLookalikeError,
+} from "../../core/custom-ticket-status.js";
 import { StatusUpdate } from "../../core/status-update.js";
 import {
     TICKET_STATUS_CLOSED,
@@ -46,7 +50,14 @@ export class TicketStatusArgument {
             return TicketStatusArgument.BUILT_IN.parsed(text);
         }
         if (CustomTicketStatusParser.isValid(text)) {
-            return CustomTicketStatusParser.of(text);
+            try {
+                return CustomTicketStatusParser.of(text);
+            } catch (error) {
+                if (error instanceof TicketStatusLookalikeError) {
+                    throw new CliError(error.message);
+                }
+                throw error;
+            }
         }
         throw new CliError(
             `invalid status '${text}'. Must be one of: ${TicketStatusArgument.BUILT_IN.list}, ` +

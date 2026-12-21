@@ -102,6 +102,22 @@ Feature: Ticket Listing
     Then the command should succeed
     And the output should not contain "block-001"
 
+  Scenario: Ready excludes queued tickets
+    Given a ticket exists with ID "ready-001" and title "Queued ticket"
+    And ticket "ready-001" has status "queued"
+    When I run "ticket ready"
+    Then the command should succeed
+    And the output should not contain "ready-001"
+
+  Scenario: List filters by queued status
+    Given a ticket exists with ID "list-0001" and title "Queued ticket"
+    And a ticket exists with ID "list-0002" and title "Open ticket"
+    And ticket "list-0001" has status "queued"
+    When I run "ticket ls --status=queued"
+    Then the command should succeed
+    And the output should contain "list-0001"
+    And the output should not contain "list-0002"
+
   Scenario: Ready excludes punted tickets
     Given a ticket exists with ID "ready-001" and title "Punted ticket"
     And ticket "ready-001" has status "punted"

@@ -118,14 +118,14 @@ describe("StatusCommand argument handling", () => {
     it("prints the invoked program name in the status usage line", () => {
         assert.deepEqual(usageLinesOf(() => StatusCommand.run(UNUSED_STORE, [], environment())), [
             "Usage: tk status <id> <status>",
-            "Valid statuses: open in_progress closed punted, or a custom status (e.g. p2)",
+            "Valid statuses: open in_progress closed punted queued, or a custom status (e.g. p2)",
         ]);
     });
 
     it("rejects a status command missing its status argument", () => {
         assert.deepEqual(usageLinesOf(() => StatusCommand.run(UNUSED_STORE, ["some-id"], environment())), [
             "Usage: tk status <id> <status>",
-            "Valid statuses: open in_progress closed punted, or a custom status (e.g. p2)",
+            "Valid statuses: open in_progress closed punted queued, or a custom status (e.g. p2)",
         ]);
     });
 
@@ -153,12 +153,24 @@ describe("TicketStatusArgument.parsed", () => {
         assert.equal(TicketStatusArgument.parsed("p2"), "p2");
     });
 
+    it("GIVEN a near miss of a built-in status THEN the message names the built-in", () => {
+        assert.throws(() => TicketStatusArgument.parsed("queud"), (error: unknown) => {
+            assert.ok(error instanceof CliError);
+            assert.equal(
+                error.message,
+                "'queud' looks like the built-in status 'queued'. Use 'queued', " +
+                    "or pick a custom name that is not this close to a built-in status.",
+            );
+            return true;
+        });
+    });
+
     it("GIVEN text that is neither THEN the message names built-ins and the custom rule", () => {
         assert.throws(() => TicketStatusArgument.parsed("a b"), (error: unknown) => {
             assert.ok(error instanceof CliError);
             assert.equal(
                 error.message,
-                "invalid status 'a b'. Must be one of: open in_progress closed punted, " +
+                "invalid status 'a b'. Must be one of: open in_progress closed punted queued, " +
                     "or a custom status of letters, digits, '_' and '-', starting with a letter or digit",
             );
             return true;

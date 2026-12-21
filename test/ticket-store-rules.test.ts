@@ -140,6 +140,18 @@ describe("TicketStoreRules done_statuses", () => {
         assert.match(configErrorOf({ done_statuses: ["closed merged"] }).message, /a custom status may contain only letters/);
     });
 
+    it("GIVEN a near miss of a built-in status in done_statuses THEN fails naming the built-in", () => {
+        assert.match(configErrorOf({ done_statuses: ["queud"] }).message, /looks like the built-in status 'queued'/);
+    });
+
+    it("GIVEN a near miss of a built-in status in done_statuses THEN does not advise the built-in, which it refuses", () => {
+        assert.doesNotMatch(configErrorOf({ done_statuses: ["queud"] }).message, /Use 'queued'/);
+    });
+
+    it("GIVEN queued in done_statuses THEN fails as a built-in status", () => {
+        assert.match(configErrorOf({ done_statuses: ["queued"] }).message, /built-in status "queued"/);
+    });
+
     it("GIVEN a built-in status in done_statuses THEN fails", () => {
         assert.match(configErrorOf({ done_statuses: ["open"] }).message, /built-in status "open"/);
     });

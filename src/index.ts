@@ -20,6 +20,7 @@ export {
     TICKET_STATUS_CLOSED,
     TICKET_STATUS_DONE,
     TICKET_STATUS_PUNTED,
+    TICKET_STATUS_QUEUED,
     TICKET_TYPE_EPIC,
     VALID_TICKET_STATUSES,
     type BuiltInTicketStatus,
@@ -28,6 +29,7 @@ export {
 export {
     CustomTicketStatusParser,
     InvalidTicketStatusError,
+    TicketStatusLookalikeError,
     type CustomTicketStatus,
     CUSTOM_TICKET_STATUS_RULE,
 } from "./core/custom-ticket-status.js";

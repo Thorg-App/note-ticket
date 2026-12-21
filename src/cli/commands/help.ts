@@ -57,7 +57,8 @@ Usage: ${cmd} <command> [args]
     --parent <id>           Parent ticket
   show <id>                 Print the file, then its Blockers/Blocking/Children/Linked
   start|close|reopen <id>   Set status to in_progress | closed | open
-  status <id> <status>      Set status: open|in_progress|closed|punted, or a custom name (p2)
+  status <id> <status>      Set status: open|in_progress|closed|punted|queued, or a custom name (p2).
+                            queued: waits for an agent, a slot or its deps; in_progress: worked on now
   dep <id> <dep-id>         <id> depends on <dep-id>. undep <id> <dep-id> removes it
   link <id> <id> [id...]    Link tickets both ways. unlink <id> <id> removes it
   add-note <id> [text]      Append a timestamped note (text, or stdin when absent)
@@ -128,9 +129,12 @@ or move it into any non-hidden subfolder.
   close <id>               Set status to closed (refused for a ticket carrying a tag the
                            store lists in "plain_close_refused_for_tags")
   reopen <id>              Set status to open
-  status <id> <status>     Update status (open|in_progress|closed|punted), or a custom
+  status <id> <status>     Update status (open|in_progress|closed|punted|queued), or a custom
                            name like p2 that ready/blocked never pick up. A custom name the
-                           store's ticket_config.json lists in "done_statuses" counts as closed
+                           store's ticket_config.json lists in "done_statuses" counts as closed.
+                           queued: handed off, waits for an agent, a slot or its deps (no one
+                           works on it yet; in_progress: someone does). ready/blocked never pick it up.
+                           A custom name within 1 edit of a built-in (queud) is refused
   profile <id> <profile>   Set processing profile (standard|higher)
   set <id> <field> [value] Set assignee or a field the store's ticket_config.json declares
                            ("fields"); no value removes it. Declared fields also take
