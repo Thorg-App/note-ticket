@@ -25,7 +25,7 @@ Reproduced on 78cab5c, on a ticket with `deps:` / `  - tid_2_e` and `tags:` / ` 
   and the old dependency is lost.
 
 ## Done criteria
-- `deps`, `links` and `tags` in block form are read as arrays by the library, `ls -T`, `ready`/`blocked` and `query`.
+- `deps`, `links`, `tags` and `queued_behind` in block form are read as arrays by the library, `ls -T`, `ready`/`blocked` and `query`.
 - An update of a block-form field keeps the old items and leaves no orphan lines; removing the field removes its items.
 - A file that is not changed still round-trips byte for byte.
 
@@ -33,6 +33,9 @@ Reproduced on 78cab5c, on a ticket with `deps:` / `  - tid_2_e` and `tags:` / ` 
 - `Frontmatter` in `src/core/frontmatter.ts` (`getArray`, `withField`, `withoutField`, `toJsonRecord`).
 - The Ticket Explorer Obsidian plugin has its own reader for this, `src/core/ticketIndex/FrontmatterList.ts`. It can be
   dropped there once a `note-ticket` release has this fix.
+
+- `withoutField` already removes the items of a block list; reading, `withField` and `query` are open. Until then a
+  block-form `queued_behind` holds nothing, and a block-form dep does not keep a ticket out of the queue.
 
 ## Non-goals
 - A full YAML parser (see the WHY-NOT at the top of `src/core/frontmatter.ts`).

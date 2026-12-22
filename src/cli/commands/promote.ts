@@ -6,7 +6,7 @@ import {
 import { Git } from "../../core/git.js";
 import { StatusUpdate } from "../../core/status-update.js";
 import { LINE_SEPARATOR } from "../../core/text.js";
-import type { Ticket, TicketStatus } from "../../core/ticket.js";
+import { type Ticket, TICKET_STATUS_QUEUED, type TicketStatus } from "../../core/ticket.js";
 import type { TicketStore } from "../../core/ticket-store.js";
 import { TicketStoreRules } from "../../core/ticket-store-rules.js";
 import { CliError, UsageError } from "../cli-error.js";
@@ -48,7 +48,7 @@ export class PromoteOptionsParser {
 
     /**
      * @throws UsageError for a missing, unknown or valueless flag, or a positional argument.
-     * @throws CliError for a status that `status` would refuse too, or `--from` equal to `--to`
+     * @throws CliError for a status that `status` would refuse too, `--to queued`, or `--from` equal to `--to`
      *   (every run would "promote" the same tickets again, so the command would not be idempotent).
      */
     static parse(args: readonly string[], programName: string): PromoteOptions {
@@ -81,6 +81,9 @@ export class PromoteOptionsParser {
         }
         if (from === to) {
             throw new CliError(`${FLAGS.from} and ${FLAGS.to} are both '${from}'; promote moves tickets to a different status`);
+        }
+        if (to === TICKET_STATUS_QUEUED) {
+            throw new CliError(`promote cannot set queued: it moves finished work. Use: ${programName} queue <id>`);
         }
         return {
             from: TicketStatusArgument.parsed(from),

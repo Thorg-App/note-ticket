@@ -92,6 +92,7 @@ Error: cannot queue tid_2_e behind tid_6_e: tid_6_e is already behind it (tid_6_
 Error: cannot queue tid_2_e behind itself
 Error: promote cannot set queued: it moves finished work. Use: ticket queue <id>
 ```
+When the ticket to move in the cycle error itself has an unclosed dep, the advice is to remove its `queued_behind` line (`queue` would refuse it).
 Exit 3 as for `status` (saved, not committed). Check order: ids, self, deps, cycle, "already queued".
 Also `ticket set <id> priority <0-4>` (new settable field; other values are refused): how a queued ticket is raised.
 

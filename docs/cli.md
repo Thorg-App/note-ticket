@@ -112,42 +112,49 @@ Without them every command behaves as described elsewhere on this page.
   "tags_required": true,
   "commit_ticket_changes": true,
   "done_statuses": ["closed__merged-master", "closed__dropped"],
+  "done_statuses_for_same_field": {"closed__merged-leader-master": "leader"},
   "plain_close_refused_for_tags": ["agent-task"]
 }
 ```
 
 - `fields`: extra frontmatter keys. `name` MUST match `[a-z][a-z0-9_]*` and MUST NOT be a
-  built-in key or flag word (`id`, `title`, `status`, `deps`, `links`, `created_iso`,
+  built-in key or flag word (`id`, `title`, `status`, `deps`, `queued_behind`, `links`, `created_iso`,
   `status_updated_iso`, `closed_iso`, `type`, `priority`, `assignee`, `external-ref`, `parent`,
   `created_from_dir`, `tags`, `profile`, `full_path`, `description`, `design`, `acceptance`,
   `tag`, `limit`). `required` defaults to `false`. Values are free one-line strings.
   - `create --<name> <value>` writes the line, in config order right before `tags`. An empty value writes no line.
     Without a declaration `--<name>` stays `Unknown option: --<name>`.
   - `set <id> <name> [<value>]` sets the field; no value (or `""`) removes the line. `set` also
-    accepts `assignee`. Any other field fails and lists the settable ones.
-  - `ls`, `ready`, `blocked`, `closed` take `--<name>=X` or `--<name> X`: exact match, ANDed
+    accepts `assignee` and `priority` (`0`-`4` only, never removed). Any other field fails and lists the settable ones.
+  - `ls`, `ready`, `blocked`, `closed`, `next`, `queued` take `--<name>=X` or `--<name> X`: exact match, ANDed
     with `-a`/`-T`, like those flags.
   - A required field missing on `create` fails (exit 1, nothing written, no id claimed):
     `Error: this ticket store requires mechanic: pass --mechanic <value> (set in <config>)`.
 - `tags_required` (default `false`): `create` without non-empty `--tags` fails the same way:
   `Error: this ticket store requires tags: pass --tags a,b (set in <config>)`.
 - `default_assignee_from_git` (default `true`): `false` makes `create` without `-a` write no `assignee` line.
-- `commit_ticket_changes` (default `false`): after `create`, `set`, `start`, `close`, `reopen`
-  and `status` succeed, the ONE ticket file is committed in the git repo that holds it. Your
+- `commit_ticket_changes` (default `false`): after `create`, `set`, `queue`, `start`, `close`, `reopen`
+  and `status` succeed, and after a `dep` that changed the status of a queued ticket, the ONE ticket file is committed in the git repo that holds it. Your
   index is left alone: other staged files stay staged and uncommitted, unstaged changes stay
   unstaged. Hooks run. The message is `$TICKET_COMMIT_PREFIX` (optional env var, e.g.
   `[mechanic-7] `) followed by `ticket: <action> <id> "<title>"`, where `<action>` is `create`,
-  `set <field>=<value>`, `start`, `close`, `reopen` or `status <status>`. No change, no commit. While another git process holds the index or HEAD lock (parallel
+  `set <field>=<value>`, `queue`, `dep`, `start`, `close`, `reopen` or `status <status>`. No change, no commit. While another git process holds the index or HEAD lock (parallel
   writers), the commit retries for up to 60 s.
   - The commit fails (a hook refuses, the file is git-ignored, ...): the ticket change stays
     written, a `Warning: ...` with git's output goes to stderr, and the exit code is **3**.
   - The ticket is not in a git repo: a warning, no commit, exit 0.
-  - `add-note` and `edit` do not commit.
+  - `add-note`, `edit` and a `dep` that changes no status do not commit.
 - `done_statuses` (default none): custom statuses that count as closed. Each entry MUST follow
   the custom-status rule (see "Custom statuses") and MUST NOT be a built-in status. A ticket in
   one of them no longer blocks its dependents (`ready`, `blocked`, `dep cycle`, `show`), counts
   for `auto-close-epics`, is listed by `closed`, and gets `closed_iso` when set. Any other
   custom status still blocks.
+- `done_statuses_for_same_field` (default none): `{<status>: <field>}`. A dependency in that status
+  counts as closed ONLY for a ticket with the same non-empty value in that field, e.g. work merged
+  to one leader's branch is done for that leader's tickets, not yet for the others. It applies to
+  `ready`, `blocked`, `show`, `queue`, `queued` and `next`, not to `auto-close-epics`, `closed` or
+  `closed_iso`. The field MUST be declared in `fields`. The status follows the `done_statuses` rules
+  and MUST NOT be listed there too.
 - `plain_close_refused_for_tags` (default none): `close <id>` and `status <id> closed` fail
   (exit 1, file unchanged) on a ticket carrying any listed tag, and `promote --to closed` skips
   it with a warning. The error names the way out:
@@ -217,14 +224,61 @@ Surrounding whitespace is trimmed. An **empty** id matches nothing, so
 
 Every command that writes a status — `status`, `start`, `close`, `reopen` and
 `auto-close-epics` — sets `status_updated_iso` to the current UTC time, even when the ticket
-already had that status. `closed_iso` exists exactly while a ticket is closed: closing sets
+already had that status. The one exception: queueing a ticket that is already queued writes
+nothing, because the stamp is its place in the queue. `closed_iso` exists exactly while a ticket is closed: closing sets
 it, and any other status removes it.
 
-## Queued
+## Queue
 
-`queued` means the ticket is handed off and waits for a free agent, a slot or its deps: no one
-works on it yet (`in_progress` means someone does). Like `punted`, `ready` and `blocked` never
-list it, and it keeps blocking the tickets that depend on it. `ls --status=queued` finds it.
+`queued` means ready to start: the ticket waits only for a free slot (an agent, a machine). No one
+works on it yet (`in_progress` means someone does). Waiting for another ticket's work is `dep`.
+Like `punted`, `ready` and `blocked` never list a queued ticket, and it keeps blocking the tickets
+that depend on it.
+
+```bash
+ticket queue 7                 # join the line
+ticket queue 7 --behind 5 6    # its turn comes once 5 and 6 have started
+ticket next                    # what may start now, best first: take one per free slot
+ticket queued                  # the whole line, with what each ticket still waits for
+```
+
+**Order.** By priority, then longest queued (`status_updated_iso`), then id. `--behind` adds a hard
+order inside that. `set <id> priority <0-4>` raises or lowers a queued ticket.
+
+**`queue <id> [--behind <id> [<id>...]]`** (`status <id> queued` is the same without `--behind`):
+
+- `--behind` REPLACES the optional frontmatter field `queued_behind: [ids]`. On a ticket that is
+  already queued it only moves the ticket; its waiting time stays.
+- Without `--behind`: a ticket that is not queued joins by priority and time, and an old
+  `queued_behind` is removed. A ticket that is already queued is left as it is (exit 0, no write).
+- Refused (exit 1, nothing written) while a dependency is not closed, behind itself, or behind a
+  ticket that is already behind it:
+
+```
+Error: cannot queue tid_7_e: it waits on tickets that are not closed: tid_4_e [open], tid_9_e [not found]. Queue it when they close, or drop a dependency: ticket undep tid_7_e tid_4_e
+Error: cannot queue tid_2_e behind itself
+Error: cannot queue tid_2_e behind tid_6_e: tid_6_e is already behind it (tid_6_e -> tid_4_e -> tid_2_e). Move tid_4_e first: ticket queue tid_4_e --behind <other id>, or ticket reopen tid_4_e, then ticket queue tid_4_e
+```
+
+When the ticket to move (`tid_4_e`) itself waits on a dependency, the last error says instead to
+remove the `queued_behind` line from its file (`ticket edit tid_4_e`), because `queue` would refuse it.
+
+**What holds a ticket back.** A ticket ahead holds it only while that one is itself queued and may
+start. Once it has started, the next one's turn comes, even while it still runs ("after it is
+FINISHED" is `dep`). A ticket that left the queue holds nothing, but what IT was behind still
+counts, so putting a ticket back to `open` does not release the ones behind it early. Starting or
+finishing a ticket removes its own `queued_behind`. An unknown id holds nothing. A cycle, possible
+only through hand edits or two writers at once, is broken at its best ticket: nothing hangs.
+
+**`dep <id> <dep-id>` on a queued ticket** sets it back to `open` in the same write when a dependency
+is not closed, and prints the command that queues it again. Nothing queues it again by itself.
+When a dependency of a queued ticket is REOPENED, no file changes: the ticket waits on it, `next`
+skips it, and it holds no one back until the dependency closes.
+
+**`next`** prints the `ready` row, **`queued`** the `blocked` row: after `<-`, the unclosed
+dependencies, then the queued tickets ahead; no `<-` means it may start now. Both print nothing and
+exit 0 when empty, and take `-a`, `-T` and `--<field>` (applied to the result: a hidden ticket still
+holds its place). The CLI does not know how many slots are free.
 
 ## Custom statuses
 
@@ -251,7 +305,7 @@ All four flags are required (`--flag value` or `--flag=value`); a missing one is
 - Entries are `<repo dir>:<sha>`, the dir relative to the directory holding `_tickets` (`.` for
   that directory's own repo), e.g. `merged_commits: [app:1a2b3c4, docs:5d6e7f8]` or one scalar
   `merged_commits: app:1a2b3c4`. The sha is hex, abbreviated or full.
-- The ticket moves to `--to` when EVERY entry is an ancestor of `--into` in its repo
+- The ticket moves to `--to` (never `queued`: this moves finished work) when EVERY entry is an ancestor of `--into` in its repo
   (`git -C <dir> merge-base --is-ancestor <sha> <ref>`), stamped like `status` does
   (`status_updated_iso`, `closed_iso` for a closed or done status) and committed when
   `commit_ticket_changes` is on (message `ticket: promote <to> <id> "<title>"`).

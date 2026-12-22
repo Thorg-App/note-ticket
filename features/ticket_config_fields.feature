@@ -159,7 +159,7 @@ Feature: Store rules from ticket_config.json
     And a ticket exists with ID "set-001" and title "Set me"
     When I run "ticket set set-001 status closed"
     Then the command should fail
-    And stderr should contain "field 'status' cannot be set. Settable fields: assignee, leader"
+    And stderr should contain "field 'status' cannot be set. Settable fields: assignee, priority, leader"
 
   # --- listing filters ---
 

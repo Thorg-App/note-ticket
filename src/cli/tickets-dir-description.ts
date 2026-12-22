@@ -72,7 +72,7 @@ export class TicketsDirDescription {
             lines.push(
                 `    Declared fields: ${fields.join(", ")}. Set with \`create --<field> <value>\` or ` +
                     "`set <id> <field> [<value>]` (no value removes it); filter with " +
-                    "`ls|ready|blocked|closed --<field>=X`.",
+                    "`ls|ready|blocked|closed|next|queued --<field>=X`.",
             );
         }
         if (rules.tagsRequired) {
@@ -83,7 +83,7 @@ export class TicketsDirDescription {
         }
         if (rules.commitTicketChanges) {
             lines.push(
-                "    Ticket changes are committed: create, set and start/close/reopen/status commit the one " +
+                "    Ticket changes are committed: create, set, queue and start/close/reopen/status commit the one " +
                     `ticket file (message prefix from $TICKET_COMMIT_PREFIX). A failed commit warns and exits ${ExitCode.TICKET_COMMIT_FAILED}.`,
             );
         }
@@ -92,6 +92,9 @@ export class TicketsDirDescription {
                 `    Done statuses (count as closed: unblock dependents, listed by \`closed\`): ` +
                     `${rules.doneStatuses.custom.join(", ")}.`,
             );
+        }
+        for (const [status, field] of rules.doneStatuses.sameField) {
+            lines.push(`    Status ${status} counts as closed only for tickets with the same \`${field}\`.`);
         }
         if (rules.plainCloseRefusedForTags.length > 0) {
             lines.push(

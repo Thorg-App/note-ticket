@@ -2,6 +2,7 @@ import { LINE_SEPARATOR } from "../../core/text.js";
 import { TicketField } from "../../core/ticket.js";
 import type { TicketStore } from "../../core/ticket-store.js";
 import { TicketStoreRules } from "../../core/ticket-store-rules.js";
+import { ChoiceArgument } from "../choice-argument.js";
 import { CliError, UsageError } from "../cli-error.js";
 import type { CommandEnvironment } from "../command-environment.js";
 import { DeclaredFieldFlag } from "../declared-field-flag.js";
@@ -11,9 +12,12 @@ import { TicketLookup } from "../ticket-lookup.js";
 /** No value (or `""`) removes the field's line. */
 const NO_VALUE = "";
 
+/** 0 = highest. `next`/`ready` sort by it, so a typo here would silently misplace the ticket. */
+const PRIORITY = new ChoiceArgument("priority", ["0", "1", "2", "3", "4"]);
+
 /**
  * `set <id> <field> [<value>]`: set or remove one field the store's config declares (plus
- * `assignee`). The built-in fields keep their own commands (`status`, `dep`, `profile`, ...),
+ * `assignee` and `priority`). The built-in fields keep their own commands (`status`, `dep`, `profile`, ...),
  * which carry rules a free-text write would skip.
  */
 export class SetCommand {
@@ -31,7 +35,7 @@ export class SetCommand {
         if (!settable.includes(field)) {
             throw new CliError(`field '${field}' cannot be set. Settable fields: ${settable.join(", ")}`);
         }
-        const value = DeclaredFieldFlag.writableValue(field, args[2] ?? NO_VALUE);
+        const value = SetCommand.writableValue(field, args[2] ?? NO_VALUE);
         const ticket = TicketLookup.byId(store.loadAll(), args[0] as string);
         const updated = value === NO_VALUE ? ticket.withoutField(field) : ticket.withField(field, value);
         store.save(updated);
@@ -40,8 +44,13 @@ export class SetCommand {
         return TicketChangeCommit.after(rules, updated, `set ${field}=${value}`, environment);
     }
 
-    /** `assignee` first, then the declared fields in config order. */
+    /** @throws CliError for a priority outside 0-4, "no value" included, or a value with a line break. */
+    private static writableValue(field: string, value: string): string {
+        return field === TicketField.PRIORITY ? PRIORITY.parsed(value) : DeclaredFieldFlag.writableValue(field, value);
+    }
+
+    /** `assignee` and `priority` first, then the declared fields in config order. */
     private static settableFields(rules: TicketStoreRules): readonly string[] {
-        return [TicketField.ASSIGNEE, ...rules.declaredFieldNames];
+        return [TicketField.ASSIGNEE, TicketField.PRIORITY, ...rules.declaredFieldNames];
     }
 }

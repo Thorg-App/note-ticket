@@ -157,6 +157,41 @@ describe("TicketStoreRules done_statuses", () => {
     });
 });
 
+describe("TicketStoreRules done_statuses_for_same_field", () => {
+    const FIELDS = [{ name: "leader" }];
+
+    it("GIVEN a status and a declared field THEN the mapping is read", () => {
+        const rules = rulesOf({ fields: FIELDS, done_statuses_for_same_field: { closed__leader: "leader" } });
+        assert.deepEqual([...rules.doneStatuses.sameField], [["closed__leader", "leader"]]);
+    });
+
+    it("GIVEN such a status THEN it does not count as closed for the whole store", () => {
+        const rules = rulesOf({ fields: FIELDS, done_statuses_for_same_field: { closed__leader: "leader" } });
+        assert.equal(rules.doneStatuses.countsAsClosed("closed__leader"), false);
+    });
+
+    const BAD: ReadonlyArray<readonly [string, Record<string, unknown>, RegExp]> = [
+        ["a list", { done_statuses_for_same_field: ["closed__leader"] }, /"done_statuses_for_same_field" that is not an object/],
+        ["an undeclared field", { done_statuses_for_same_field: { closed__leader: "leader" } }, /must be a field declared in "fields"/],
+        ["a non-text field", { done_statuses_for_same_field: { closed__leader: 1 } }, /must be a field declared in "fields"/],
+        ["a built-in status", { done_statuses_for_same_field: { closed: "leader" } }, /built-in status "closed" in "done_statuses_for_same_field"/],
+        [
+            "a status that is in done_statuses too",
+            { fields: FIELDS, done_statuses: ["closed__leader"], done_statuses_for_same_field: { closed__leader: "leader" } },
+            /in both "done_statuses" and "done_statuses_for_same_field"/,
+        ],
+    ];
+    for (const [name, config, message] of BAD) {
+        it(`GIVEN ${name} THEN fails`, () => {
+            assert.match(configErrorOf(config).message, message);
+        });
+    }
+
+    it("GIVEN a declared field named queued_behind THEN fails as a built-in key", () => {
+        assert.match(configErrorOf({ fields: [{ name: "queued_behind" }] }).message, /built-in ticket key/);
+    });
+});
+
 describe("TicketStoreRules plain_close_refused_for_tags", () => {
     const rules = rulesOf({ plain_close_refused_for_tags: ["agent-task"] });
 

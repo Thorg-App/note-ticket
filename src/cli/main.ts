@@ -1,4 +1,5 @@
 import { FileSystemError } from "../core/file-system-error.js";
+import { QueueCycleError, UnclosedDepsError } from "../core/queue-update.js";
 import { TicketConfigError } from "../core/ticket-config.js";
 import { CorruptTicketFileError } from "../core/ticket-file-error.js";
 import type { TicketStore } from "../core/ticket-store.js";
@@ -16,9 +17,12 @@ import { EditCommand } from "./commands/edit.js";
 import { HELP_FULL_CLI_FLAG, HelpCommand } from "./commands/help.js";
 import { LinkCommand } from "./commands/link.js";
 import { LsCommand } from "./commands/ls.js";
+import { NextCommand } from "./commands/next.js";
 import { ProfileCommand } from "./commands/profile.js";
 import { PromoteCommand } from "./commands/promote.js";
 import { QueryCommand } from "./commands/query.js";
+import { QueueCommand } from "./commands/queue.js";
+import { QueuedCommand } from "./commands/queued.js";
 import { ReadyCommand } from "./commands/ready.js";
 import { SetCommand } from "./commands/set.js";
 import { ShowCommand } from "./commands/show.js";
@@ -80,6 +84,14 @@ class Cli {
                 return Cli.read(args, (store, options, rules) =>
                     BlockedCommand.render(store.loadAll(), options, rules.doneStatuses),
                 );
+            case "next":
+                return Cli.read(args, (store, options, rules) =>
+                    NextCommand.render(store.loadAll(), options, rules.doneStatuses),
+                );
+            case "queued":
+                return Cli.read(args, (store, options, rules) =>
+                    QueuedCommand.render(store.loadAll(), options, rules.doneStatuses, environment.programName),
+                );
             case "closed":
                 // The store, not loadAll(): `closed` orders by file mtime and reads only the
                 // most recently modified files.
@@ -91,7 +103,7 @@ class Cli {
             // One resolution serves all three `dep` forms: `dep <id> <dep-id>` writes while
             // `tree`/`cycle` only read, but bash applies the identical rule to every form.
             case "dep":
-                return DepCommand.run(StoreResolver.forWriteCommand(), args);
+                return DepCommand.run(StoreResolver.forWriteCommand(), args, environment);
             // Write commands. `create` is the only one allowed to create the tickets
             // directory (bash WRITE_COMMANDS); the rest require an existing one.
             case "create":
@@ -104,6 +116,8 @@ class Cli {
                 return Cli.setStatus(args, environment, STATUS_WRAPPERS.close);
             case "reopen":
                 return Cli.setStatus(args, environment, STATUS_WRAPPERS.reopen);
+            case "queue":
+                return QueueCommand.run(StoreResolver.forWriteCommand(), args, environment);
             case "promote":
                 return PromoteCommand.run(StoreResolver.forWriteCommand(), args, environment);
             case "profile":
@@ -184,6 +198,10 @@ class Cli {
         }
         // Likewise a broken shared-store config: the user's file to fix.
         if (error instanceof TicketConfigError) {
+            return new CliError(error.message);
+        }
+        // Likewise a ticket the queue rules refuse: the message says what holds it and what to do.
+        if (error instanceof UnclosedDepsError || error instanceof QueueCycleError) {
             return new CliError(error.message);
         }
         return undefined;

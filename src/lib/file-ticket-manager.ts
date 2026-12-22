@@ -12,9 +12,10 @@ import { EpicAutoClose } from "../core/epic-auto-close.js";
 import { Git } from "../core/git.js";
 import { type IdResolution, IdResolver } from "../core/id.js";
 import { CreateOptionsDefaults, NewTicketDocument, type NewTicketFacts } from "../core/new-ticket.js";
+import { QueueUpdate } from "../core/queue-update.js";
 import { Slug } from "../core/slug.js";
 import { StatusUpdate } from "../core/status-update.js";
-import { Ticket, type TicketStatus } from "../core/ticket.js";
+import { Ticket, TICKET_STATUS_QUEUED, type TicketStatus } from "../core/ticket.js";
 import { CounterTicketIdSource } from "../core/ticket-id-counter.js";
 import { TicketNote } from "../core/ticket-note.js";
 import { TicketsDirectory, TicketStore } from "../core/ticket-store.js";
@@ -129,7 +130,16 @@ export class FileTicketManager implements TicketManager {
 
     setStatus(id: string, status: TicketStatus): Ticket {
         const rules = this.rules();
-        const ticket = this.get(id);
+        const tickets = this.list();
+        const ticket = FileTicketManager.resolved(tickets, id);
+        if (status === TICKET_STATUS_QUEUED) {
+            const queued = QueueUpdate.queued(ticket, tickets, [], this.clock.nowIso(), rules.doneStatuses);
+            if (queued === undefined) {
+                return ticket;
+            }
+            this.store.save(queued);
+            return queued;
+        }
         const refusedTag = rules.plainCloseRefusedTag(ticket, status);
         if (refusedTag !== undefined) {
             throw new PlainCloseRefusedError(ticket.id, refusedTag, rules.doneStatuses.custom);

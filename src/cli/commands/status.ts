@@ -8,6 +8,7 @@ import {
     TICKET_STATUS_CLOSED,
     TICKET_STATUS_IN_PROGRESS,
     TICKET_STATUS_OPEN,
+    TICKET_STATUS_QUEUED,
     type TicketStatus,
     VALID_TICKET_STATUSES,
 } from "../../core/ticket.js";
@@ -19,6 +20,7 @@ import type { CommandEnvironment } from "../command-environment.js";
 import { PlainCloseRefusal } from "../plain-close-refusal.js";
 import { TicketChangeCommit } from "../ticket-change-commit.js";
 import { TicketLookup } from "../ticket-lookup.js";
+import { QueueCommand } from "./queue.js";
 import { LINE_SEPARATOR } from "../../core/text.js";
 
 /**
@@ -85,7 +87,11 @@ export class StatusCommand {
             ]);
         }
         const status = TicketStatusArgument.parsed(args[1] as string);
-        return StatusCommand.apply(store, args[0] as string, status, environment, `status ${status}`);
+        const commitAction = `status ${status}`;
+        // The queue has its own rules (deps, no restamp), so there is one way in: `queue`.
+        return status === TICKET_STATUS_QUEUED
+            ? QueueCommand.apply(store, args[0] as string, [], environment, commitAction)
+            : StatusCommand.apply(store, args[0] as string, status, environment, commitAction);
     }
 
     static runWrapper(

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { FixedClock } from "../src/core/clock.js";
 import { CustomTicketStatusParser } from "../src/core/custom-ticket-status.js";
+import { UnclosedDepsError } from "../src/core/queue-update.js";
 import { TICKET_ID_COUNTER_URL_ENV } from "../src/core/ticket-id-counter.js";
 import { FileTicketManager, TICKET_ID_COUNTER_WARNING_TYPE } from "../src/lib/file-ticket-manager.js";
 import { TICKET_CONFIG_RELATIVE_PATH } from "../src/core/ticket-config.js";
@@ -263,6 +264,34 @@ describe("FileTicketManager.setStatus", () => {
             manager.setStatus(ID_A, "in_progress");
             assert.equal(manager.get(ID_A).frontmatter.getString("status_updated_iso"), NOW);
         });
+    });
+});
+
+describe("FileTicketManager.setStatus queued", () => {
+    function managerWith(fields: TicketFileFields): FileTicketManager {
+        const manager = managerOf();
+        mkdirSync(manager.ticketsDir, { recursive: true });
+        writeFileSync(join(manager.ticketsDir, "work.md"), ticketFileOf(ID_A, "Work", { ...fields, statusUpdatedIso: EARLIER }));
+        writeFileSync(join(manager.ticketsDir, "other.md"), ticketFileOf(ID_B, "Other"));
+        return manager;
+    }
+
+    it("GIVEN no unclosed dep THEN it is queued and stamped", () => {
+        const manager = managerWith({});
+        manager.setStatus(ID_A, "queued");
+        assert.deepEqual([manager.get(ID_A).status, manager.get(ID_A).statusUpdatedIso], ["queued", NOW]);
+    });
+
+    it("GIVEN an unclosed dep THEN it throws UnclosedDepsError and writes nothing", () => {
+        const manager = managerWith({ deps: [ID_B] });
+        assert.throws(() => manager.setStatus(ID_A, "queued"), UnclosedDepsError);
+        assert.equal(manager.get(ID_A).status, "open");
+    });
+
+    it("GIVEN a ticket that is already queued THEN it keeps its stamp", () => {
+        const manager = managerWith({ status: "queued" });
+        manager.setStatus(ID_A, "queued");
+        assert.equal(manager.get(ID_A).statusUpdatedIso, EARLIER);
     });
 });
 
