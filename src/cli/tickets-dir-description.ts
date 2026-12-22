@@ -93,9 +93,9 @@ export class TicketsDirDescription {
                     `${rules.doneStatuses.custom.join(", ")}.`,
             );
         }
-        for (const [status, field] of rules.doneStatuses.sameField) {
-            lines.push(`    Status ${status} counts as closed only for tickets with the same \`${field}\`.`);
-        }
+        lines.push(
+            `    Done statuses only for tickets with the same leader: ${rules.doneStatuses.forSameLeader.join(", ") || "none"}.`,
+        );
         if (rules.plainCloseRefusedForTags.length > 0) {
             lines.push(
                 `    Plain \`closed\` is refused for tickets tagged: ${rules.plainCloseRefusedForTags.join(", ")}. ` +

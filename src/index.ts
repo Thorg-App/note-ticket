@@ -48,7 +48,7 @@ export { TicketId, IdResolver, type IdCandidate, type IdResolution } from "./cor
 export { CounterTicketIdSource, TICKET_ID_COUNTER_URL_ENV, type TicketIdWarning } from "./core/ticket-id-counter.js";
 export { TicketRelation, type RelationAddition } from "./core/ticket-relations.js";
 // `DepGraph.build` and `EpicAutoClose.closedEpics` take the store's `DoneStatuses`
-// (`TicketStoreRules.forStoreRoot(root).doneStatuses`, or `DoneStatuses.NONE`).
+// (`TicketStoreRules.forStoreRoot(root).doneStatuses`, or `DoneStatuses.DEFAULT` without a store).
 export { DoneStatuses } from "./core/done-statuses.js";
 export { TicketStoreRules, type DeclaredField, type MissingCreateValue } from "./core/ticket-store-rules.js";
 export { DepGraph, type BlockedTicket, type DepCycle, type TreeOptions, type TreeRow } from "./core/dep-graph.js";

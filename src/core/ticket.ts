@@ -98,6 +98,8 @@ export class TicketField {
     static readonly TAGS = "tags";
     static readonly PRIORITY = "priority";
     static readonly ASSIGNEE = "assignee";
+    /** Optional: who leads the ticket (`DoneStatuses.countsAsClosedFor` compares it). */
+    static readonly LEADER = "leader";
     static readonly PROFILE = "profile";
     static readonly PARENT = "parent";
     static readonly TYPE = "type";
@@ -206,6 +208,11 @@ export class Ticket {
     /** `""` when the file carries no `assignee` line. */
     get assignee(): string {
         return this.frontmatter.getString(TicketField.ASSIGNEE) ?? "";
+    }
+
+    /** Who leads the ticket, `""` when the file carries no `leader` line. */
+    get leader(): string {
+        return this.frontmatter.getString(TicketField.LEADER) ?? "";
     }
 
     /** Free-text `type` as the file spells it (`task`, `epic`, …), `""` when absent. */

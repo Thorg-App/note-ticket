@@ -57,7 +57,7 @@ When it starts, its turn is over and yours comes. `next` lists what may start; t
 | `edit`, hand edits, library `save`, today's 5 tickets | Same reader rule. No migration needed |
 
 - **Reader rule:** `status: queued` with an unclosed dep = waiting on deps: `next` never prints it, `queued` prints it with the dep after `<-`, and it does not hold the tickets behind it.
-- **Needed so that the invariant is right in the honk store:** new config key `"done_statuses_for_same_field": {"closed__merged-leader-master": "leader"}`. A dep in that status counts as closed for a ticket whose `leader` has the same non-empty value. It applies to `ready`, `blocked`, `show`, `queue`, `queued`, `next`. NOT to `auto-close-epics`. The field MUST be declared in `fields`; the status follows the `done_statuses` rules and MUST NOT also be listed there. Without this key 7 of 17 live tickets would be refused wrongly.
+- **Needed so that the invariant is right in the honk store:** config key `done_statuses_for_same_leader`, default `["closed__merged-leader-master"]`, so no store has to set it. A dep in such a status counts as closed for a ticket with the same non-empty `leader` (a built-in optional field). It applies to `ready`, `blocked`, `show`, `queue`, `queued`, `next`. NOT to `auto-close-epics`. The statuses follow the `done_statuses` rules and MUST NOT also be listed there. Without this rule 7 of 17 live tickets would be refused wrongly.
 - **`commit_ticket_changes`:** `queue` commits. `dep` commits only when it changed the status (action `dep`), because status changes are always committed. A plain `dep`/`undep` still does not commit (existing gap; separate ticket).
 - Rejected: queue X again automatically when its last dep closes. Closing would write other files, and X would need a hidden "wants back" mark. The `dep` output prints the command instead.
 
@@ -137,12 +137,12 @@ export class TicketQueue {
 ```
 - `QueueUpdate.queued(...)` returns the changed ticket, or undefined for "already queued"; throws `UnclosedDepsError` / `QueueCycleError`. `QueueUpdate.dependencyAdded(...)`. `main.ts` adopts the errors, as it does `CorruptTicketFileError`.
 - `StatusUpdate.applied` removes `queued_behind` for `queued`, `in_progress` and done statuses. A move of an already queued ticket (`--behind`) does not restamp: it keeps its waiting time.
-- `DoneStatuses` gains the same-field map and `countsAsClosedFor(dependent, dependency)`. `DepGraph.ready`/`blockerIdsOf` use it; `completedEpics` stays strict.
+- `DoneStatuses` gains the same-leader list and `countsAsClosedFor(dependent, dependency)`. `DepGraph.ready`/`blockerIdsOf` use it; `completedEpics` stays strict.
 - `Ticket.queuedBehind`, `Ticket.statusUpdatedIso`, `TicketField.QUEUED_BEHIND` (also in `RESERVED_FIELD_NAMES`).
-- The plugin passes the library's own `Ticket`: its parser already makes one; keep it as `TicketRecord.source`. Rejected: a second structural input type, because the same-field rule needs arbitrary frontmatter fields.
+- The plugin passes the library's own `Ticket`: its parser already makes one; keep it as `TicketRecord.source`. Rejected: a second structural input type, because it would only repeat `Ticket`.
 - No `queue()` on `TicketManager`: no consumer.
 
-**Members of `entries`:** every `in_progress` ticket; every `queued` ticket; and every ticket whose unclosed deps are ALL members (repeat until nothing is added), unless it is an epic, `punted`, legacy `done`, or in a done or same-field-done status.
+**Members of `entries`:** every `in_progress` ticket; every `queued` ticket; and every ticket whose unclosed deps are ALL members (repeat until nothing is added), unless it is an epic, `punted`, legacy `done`, or in a done or same-leader-done status.
 
 **Order:** `in_progress` first (longest first, then id). Then repeat: take the best (priority, `status_updated_iso`, id) ticket whose holders are all placed. Holders = its unclosed deps + its queued tickets ahead.
 - A ticket with a dep that is not a member comes only when no other can be placed.
@@ -166,7 +166,7 @@ export class TicketQueue {
 ### 8. Agents' rules: two steps, neither inside the library or plugin change
 
 **Step A, BEFORE the library merge (works with today's CLI too):**
-1. Store config: add the `done_statuses_for_same_field` key (today's CLI ignores it).
+1. Store config: nothing to add, `closed__merged-leader-master` is the CLI's default for `done_statuses_for_same_leader`.
 2. New custom status `waiting_on_deps` = handed off, waits on deps. It keeps the "handed off" signal that `open` would lose; that signal catches stalls like the one of 2026-12-20/21.
    - `leader.md`, `WORK_QUEUED`: with `deps=` -> `ticket status <id> waiting_on_deps`; with `walk=` -> `ticket status <id> queued`. After `ticket dep` on a queued task: `waiting_on_deps` again.
    - `coordinator.md`: deps done but the walk hold applies -> `ticket status <id> queued`. `overall.md`: add it to the status list.
@@ -201,5 +201,5 @@ Notation: `X q` queued, `ip` in progress, `<A` queued_behind A, `dep A`. Same pr
 1. **Release on start, not on close** (Decision 1).
 2. **Priority beats queue time** among tickets without `--behind` (Decision 3). Alternative: pure first-in, first-out.
 3. **A ticket put back to `open` by a new dep is not queued again automatically** when the dep closes (Decision 4).
-4. **New config key** for "done for the same leader" (Decision 4): beyond the ask, but the invariant is wrong for 7 of 17 live tickets without it.
+4. **New config key** for "done for the same leader" (Decision 4): beyond the ask, but the invariant is wrong for 7 of 17 live tickets without the rule.
 5. **New honk status `waiting_on_deps`**, and moving the order off the board as a follow-up (Decision 8).

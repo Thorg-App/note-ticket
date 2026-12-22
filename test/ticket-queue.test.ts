@@ -7,7 +7,7 @@ import { type QueueEntry, TicketQueue } from "../src/core/ticket-queue.js";
 import { idsOf, type QueueTicketSpec, ticketsOf } from "./queue-fixtures.js";
 
 const MERGED_LEADER = CustomTicketStatusParser.of("closed__merged-leader-master");
-const SAME_LEADER = new DoneStatuses([], new Map([[MERGED_LEADER, "leader"]]));
+const SAME_LEADER = new DoneStatuses([], [MERGED_LEADER]);
 
 function queueOf(specs: readonly QueueTicketSpec[], doneStatuses: DoneStatuses = DoneStatuses.NONE): TicketQueue {
     return TicketQueue.build(ticketsOf(specs), doneStatuses);
@@ -150,7 +150,7 @@ describe("GIVEN tickets that wait on deps", () => {
         ["is punted", { id: "z", status: "punted", deps: ["a"] }],
         ["is in the legacy done status", { id: "z", status: "done", deps: ["a"] }],
         ["is closed", { id: "z", status: "closed", deps: ["a"] }],
-        ["is in a same-field done status", { id: "z", status: MERGED_LEADER, deps: ["a"] }],
+        ["is in a same-leader done status", { id: "z", status: MERGED_LEADER, deps: ["a"] }],
     ];
     for (const [reason, spec] of LEFT_OUT) {
         it(`WHEN an unqueued ticket ${reason} THEN it is not in the line`, () => {

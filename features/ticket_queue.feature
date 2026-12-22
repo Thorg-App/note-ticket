@@ -326,12 +326,33 @@ Feature: Queue of tickets that are ready to start
     Then the exit code should be 3
     And ticket "que-001" should have status "queued"
 
-  # --- done_statuses_for_same_field ---
+  # --- done_statuses_for_same_leader ---
+
+  Scenario Outline: Without a config, work merged for a leader is done for that leader only
+    Given ticket "que-002" has status "closed__merged-leader-master"
+    And ticket "que-002" has frontmatter line "leader: ann"
+    And ticket "que-001" has frontmatter line "leader: <leader>"
+    And ticket "que-001" depends on "que-002"
+    When I run "ticket ready"
+    Then the output should <expectation>
+
+    Examples:
+      | leader | expectation           |
+      | ann    | contain "que-001"     |
+      | bob    | not contain "que-001" |
+
+  Scenario: Help says that a store turned the same-leader done statuses off
+    Given a ticket config in "." with content
+      """
+      {"done_statuses_for_same_leader": []}
+      """
+    When I run "ticket help"
+    Then the output should contain "Done statuses only for tickets with the same leader: none."
 
   Scenario: A dep done for the same leader counts as closed for queue
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}], "done_statuses_for_same_field": {"closed__leader": "leader"}}
+      {"done_statuses_for_same_leader": ["closed__leader"]}
       """
     And ticket "que-002" has status "closed__leader"
     And ticket "que-002" has frontmatter line "leader: ann"
@@ -343,7 +364,7 @@ Feature: Queue of tickets that are ready to start
   Scenario: A dep done for another leader still blocks
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}], "done_statuses_for_same_field": {"closed__leader": "leader"}}
+      {"done_statuses_for_same_leader": ["closed__leader"]}
       """
     And ticket "que-002" has status "closed__leader"
     And ticket "que-002" has frontmatter line "leader: ann"
@@ -353,10 +374,10 @@ Feature: Queue of tickets that are ready to start
     Then the command should fail
     And stderr should contain "que-002 [closed__leader]"
 
-  Scenario Outline: ready, blocked and show follow the same-field rule
+  Scenario Outline: ready, blocked and show follow the same-leader rule
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}], "done_statuses_for_same_field": {"closed__leader": "leader"}}
+      {"done_statuses_for_same_leader": ["closed__leader"]}
       """
     And ticket "que-002" has status "closed__leader"
     And ticket "que-002" has frontmatter line "leader: ann"
@@ -373,10 +394,10 @@ Feature: Queue of tickets that are ready to start
       | ann    | show que-001 | not contain "## Blockers"               |
       | bob    | show que-001 | contain "## Blockers"                   |
 
-  Scenario: auto-close-epics ignores the same-field rule
+  Scenario: auto-close-epics ignores the same-leader rule
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}], "done_statuses_for_same_field": {"closed__leader": "leader"}}
+      {"done_statuses_for_same_leader": ["closed__leader"]}
       """
     And ticket "que-002" has status "closed__leader"
     And ticket "que-002" has frontmatter line "leader: ann"
@@ -386,14 +407,14 @@ Feature: Queue of tickets that are ready to start
     When I run "ticket auto-close-epics"
     Then the output should be "No epics to auto-close"
 
-  Scenario: A same-field status whose field is not declared is a config error
+  Scenario: A status in both done status lists is a config error
     Given a ticket config in "." with content
       """
-      {"done_statuses_for_same_field": {"closed__leader": "leader"}}
+      {"done_statuses": ["closed__leader"], "done_statuses_for_same_leader": ["closed__leader"]}
       """
     When I run "ticket next"
     Then the command should fail
-    And stderr should contain "must be a field declared in"
+    And stderr should contain "in both"
 
   # --- help ---
 
@@ -407,10 +428,10 @@ Feature: Queue of tickets that are ready to start
       | help            |
       | --help-full-cli |
 
-  Scenario: Help lists the same-field done statuses of the store
+  Scenario: Help lists the same-leader done statuses of the store
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}], "done_statuses_for_same_field": {"closed__leader": "leader"}}
+      {"done_statuses_for_same_leader": ["closed__leader"]}
       """
     When I run "ticket help"
-    Then the output should contain "Status closed__leader counts as closed only for tickets with the same `leader`."
+    Then the output should contain "Done statuses only for tickets with the same leader: closed__leader."

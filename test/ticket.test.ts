@@ -58,6 +58,14 @@ describe("Ticket accessors", () => {
         assert.equal(ticket.assignee, "Some One");
     });
 
+    it("reads the leader", () => {
+        assert.equal(Ticket.parse(PATH, "---\nid: a\nleader: ann\n---\n").leader, "ann");
+    });
+
+    it("reads an absent leader as empty", () => {
+        assert.equal(Ticket.parse(PATH, "---\nid: a\n---\n").leader, "");
+    });
+
     it("reads the type", () => {
         assert.equal(ticket.type, "bug");
     });

@@ -16,8 +16,8 @@ const NO_VALUE = "";
 const PRIORITY = new ChoiceArgument("priority", ["0", "1", "2", "3", "4"]);
 
 /**
- * `set <id> <field> [<value>]`: set or remove one field the store's config declares (plus
- * `assignee` and `priority`). The built-in fields keep their own commands (`status`, `dep`, `profile`, ...),
+ * `set <id> <field> [<value>]`: set or remove `assignee`, `priority`, `leader` or a field
+ * the store's config declares. The other built-in fields keep their own commands (`status`, `dep`, `profile`, ...),
  * which carry rules a free-text write would skip.
  */
 export class SetCommand {
@@ -49,8 +49,10 @@ export class SetCommand {
         return field === TicketField.PRIORITY ? PRIORITY.parsed(value) : DeclaredFieldFlag.writableValue(field, value);
     }
 
-    /** `assignee` and `priority` first, then the declared fields in config order. */
+    /** The built-in ones first, then the declared fields in config order. A set: a config may still declare `leader`. */
     private static settableFields(rules: TicketStoreRules): readonly string[] {
-        return [TicketField.ASSIGNEE, TicketField.PRIORITY, ...rules.declaredFieldNames];
+        return [
+            ...new Set([TicketField.ASSIGNEE, TicketField.PRIORITY, TicketField.LEADER, ...rules.declaredFieldNames]),
+        ];
     }
 }

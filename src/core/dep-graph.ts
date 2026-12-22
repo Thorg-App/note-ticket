@@ -5,7 +5,7 @@
  * `deps` edges point from a ticket to what it waits on. An UNKNOWN dependency id
  * counts as not-closed, i.e. it blocks — a dangling reference must never make a
  * ticket look actionable. "Closed" is `DoneStatuses`' decision: `closed` plus the store's
- * configured done statuses, and for one dependent also its same-field done statuses.
+ * configured done statuses, and for one dependent also its same-leader done statuses.
  */
 
 import type { DoneStatuses } from "./done-statuses.js";
@@ -118,7 +118,7 @@ export class DepGraph {
         return ticket !== undefined && this.isTicketClosed(ticket);
     }
 
-    /** `isClosed` as `dependent` sees it: a same-field done status counts for it too. */
+    /** `isClosed` as `dependent` sees it: a same-leader done status counts for it too. */
     isClosedFor(dependent: Ticket, dependencyId: string): boolean {
         const dependency = this.byId.get(dependencyId);
         return dependency !== undefined && this.doneStatuses.countsAsClosedFor(dependent, dependency);
@@ -150,7 +150,7 @@ export class DepGraph {
      * done" says nothing about it, and closing a freshly created epic the moment it is
      * mentioned would be the opposite of what the field is for.
      *
-     * Same-field done statuses do NOT count: the work is not finished for the whole store yet.
+     * Same-leader done statuses do NOT count: the work is not finished for the whole store yet.
      */
     completedEpics(): readonly Ticket[] {
         return this.activeTickets()

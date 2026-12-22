@@ -119,6 +119,10 @@ describe("FileTicketManager.get with a digit-only id", () => {
 });
 
 describe("FileTicketManager.create", () => {
+    it("writes the leader of the input", () => {
+        assert.equal(managerOf().create({ title: "Led", leader: "ann" }).leader, "ann");
+    });
+
     it("makes a random tid_ id, without a warning, when TICKET_ID_COUNTER_URL is empty", async () => {
         const warnings = await counterWarningsDuring(() => {
             withCounterUrl("", () => {

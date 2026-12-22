@@ -107,12 +107,11 @@ Without them every command behaves as described elsewhere on this page.
 ```json
 {
   "use_this_repo_tickets_for_all_subdirectories": true,
-  "fields": [{"name": "leader"}, {"name": "mechanic", "required": true}],
+  "fields": [{"name": "walk"}, {"name": "mechanic", "required": true}],
   "default_assignee_from_git": false,
   "tags_required": true,
   "commit_ticket_changes": true,
   "done_statuses": ["closed__merged-master", "closed__dropped"],
-  "done_statuses_for_same_field": {"closed__merged-leader-master": "leader"},
   "plain_close_refused_for_tags": ["agent-task"]
 }
 ```
@@ -121,11 +120,12 @@ Without them every command behaves as described elsewhere on this page.
   built-in key or flag word (`id`, `title`, `status`, `deps`, `queued_behind`, `links`, `created_iso`,
   `status_updated_iso`, `closed_iso`, `type`, `priority`, `assignee`, `external-ref`, `parent`,
   `created_from_dir`, `tags`, `profile`, `full_path`, `description`, `design`, `acceptance`,
-  `tag`, `limit`). `required` defaults to `false`. Values are free one-line strings.
+  `tag`, `limit`). `leader` is built in too, but MAY be declared, e.g. to make it `required`.
+  `required` defaults to `false`. Values are free one-line strings.
   - `create --<name> <value>` writes the line, in config order right before `tags`. An empty value writes no line.
     Without a declaration `--<name>` stays `Unknown option: --<name>`.
   - `set <id> <name> [<value>]` sets the field; no value (or `""`) removes the line. `set` also
-    accepts `assignee` and `priority` (`0`-`4` only, never removed). Any other field fails and lists the settable ones.
+    accepts `assignee`, `leader` and `priority` (`0`-`4` only, never removed). Any other field fails and lists the settable ones.
   - `ls`, `ready`, `blocked`, `closed`, `next`, `queued` take `--<name>=X` or `--<name> X`: exact match, ANDed
     with `-a`/`-T`, like those flags.
   - A required field missing on `create` fails (exit 1, nothing written, no id claimed):
@@ -149,12 +149,13 @@ Without them every command behaves as described elsewhere on this page.
   one of them no longer blocks its dependents (`ready`, `blocked`, `dep cycle`, `show`), counts
   for `auto-close-epics`, is listed by `closed`, and gets `closed_iso` when set. Any other
   custom status still blocks.
-- `done_statuses_for_same_field` (default none): `{<status>: <field>}`. A dependency in that status
-  counts as closed ONLY for a ticket with the same non-empty value in that field, e.g. work merged
-  to one leader's branch is done for that leader's tickets, not yet for the others. It applies to
-  `ready`, `blocked`, `show`, `queue`, `queued` and `next`, not to `auto-close-epics`, `closed` or
-  `closed_iso`. The field MUST be declared in `fields`. The status follows the `done_statuses` rules
-  and MUST NOT be listed there too.
+- `done_statuses_for_same_leader` (default `["closed__merged-leader-master"]`, also without a config): custom statuses that count as closed ONLY for a
+  ticket with the same `leader` as the dependency, e.g. work merged to one leader's branch is done
+  for that leader's tickets, not yet for the others. Spaces around the name are ignored; an empty
+  leader never matches. It applies to `ready`, `blocked`, `show`, `queue`, `queued` and `next`, not
+  to `auto-close-epics`, `closed` or `closed_iso`. The statuses follow the `done_statuses` rules and
+  MUST NOT be listed there too. A list replaces the default; `[]` turns it off. The default status
+  listed in `done_statuses` counts as closed for every ticket.
 - `plain_close_refused_for_tags` (default none): `close <id>` and `status <id> closed` fail
   (exit 1, file unchanged) on a ticket carrying any listed tag, and `promote --to closed` skips
   it with a warning. The error names the way out:
@@ -166,6 +167,16 @@ Without them every command behaves as described elsewhere on this page.
   command with `Error: ticket config <path> …`, like a broken shared-store flag. Help still prints.
 
 `ticket help` and `ticket --help-full-cli` list the store's rules under the tickets directory.
+
+## Leader
+
+`leader` is an optional field that names who leads the ticket. There is no default, and a ticket
+without one has no `leader` line.
+
+- `create --leader <name>` writes it, before the declared fields. An empty name writes no line.
+- `set <id> leader [<name>]` changes it; no name removes the line.
+- `ls`, `ready`, `blocked`, `closed`, `next`, `queued` take `--leader=X` or `--leader X` (exact match).
+- See `done_statuses_for_same_leader` above for what it changes about dependencies.
 
 ## Where a ticket was created
 

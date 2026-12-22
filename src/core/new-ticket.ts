@@ -32,6 +32,8 @@ export interface CreateOptions {
     readonly type: string;
     /** `undefined` when not given, which is what selects the git-config default. */
     readonly assignee: string | undefined;
+    /** An empty leader writes no line. */
+    readonly leader: string;
     readonly externalRef: string;
     readonly parent: string;
     /** Comma-separated, exactly as typed. */
@@ -57,6 +59,7 @@ export class CreateOptionsDefaults {
             priority: input.priority ?? DEFAULT_PRIORITY,
             type: input.type ?? DEFAULT_TYPE,
             assignee: input.assignee,
+            leader: input.leader ?? "",
             externalRef: input.externalRef ?? "",
             parent: input.parent ?? "",
             tags: input.tags ?? "",
@@ -116,6 +119,8 @@ export class NewTicketDocument {
         NewTicketDocument.pushIfPresent(entries, TicketField.EXTERNAL_REF, options.externalRef);
         NewTicketDocument.pushIfPresent(entries, TicketField.PARENT, facts.parentId);
         NewTicketDocument.pushIfPresent(entries, TicketField.CREATED_FROM_DIR, facts.createdFromDir);
+        // WHY not next to `assignee`: stores that declared `leader` before it was built in have it here.
+        NewTicketDocument.pushIfPresent(entries, TicketField.LEADER, options.leader);
         // Declared fields: after every built-in optional line, right before `tags`.
         for (const [name, value] of options.declaredFieldValues) {
             NewTicketDocument.pushIfPresent(entries, name, value);

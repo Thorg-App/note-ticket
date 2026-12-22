@@ -6,7 +6,7 @@ import {
     type NewTicketFacts,
 } from "../../core/new-ticket.js";
 import { Slug } from "../../core/slug.js";
-import { Ticket } from "../../core/ticket.js";
+import { Ticket, TicketField } from "../../core/ticket.js";
 import type { TicketStore } from "../../core/ticket-store.js";
 import { TicketStoreRules } from "../../core/ticket-store-rules.js";
 import { CliError, UsageError } from "../cli-error.js";
@@ -23,6 +23,8 @@ const UNKNOWN_OPTION_MESSAGE = "Unknown option: ";
 const NO_ASSIGNEE = "";
 /** What the ticket commit message says `create` did. */
 const CREATE_ACTION = "create";
+
+const LEADER_FLAG = DeclaredFieldFlag.of(TicketField.LEADER);
 
 type MutableCreateOptions = { -readonly [K in keyof CreateOptions]: CreateOptions[K] };
 
@@ -41,6 +43,7 @@ const VALUE_FLAGS: ReadonlyMap<string, BuiltInOptionKey> = new Map([
     ["--type", "type"],
     ["-a", "assignee"],
     ["--assignee", "assignee"],
+    [LEADER_FLAG, "leader"],
     ["--external-ref", "externalRef"],
     ["--parent", "parent"],
     ["--tags", "tags"],
@@ -69,8 +72,9 @@ export class CreateOptionsParser {
                 if (value === undefined) {
                     throw new CliError(`option '${arg}' requires a value`);
                 }
+                // A built-in flag wins, so a config that still declares `leader` never writes it twice.
                 if (flag !== undefined) {
-                    options[flag] = value;
+                    options[flag] = arg === LEADER_FLAG ? DeclaredFieldFlag.writableValue(arg, value) : value;
                 } else {
                     declaredValues.set(declaredName as string, DeclaredFieldFlag.writableValue(arg, value));
                 }
@@ -122,7 +126,9 @@ export class CreateCommand {
 
     /** @throws CliError naming the missing flag and the config that requires it — nothing is written. */
     private static requireStoreRules(rules: TicketStoreRules, options: CreateOptions): void {
-        const missing = rules.missingOnCreate(options.tags, options.declaredFieldValues);
+        // WHY the leader too: a config may still declare it, with `required`.
+        const values = new Map([...options.declaredFieldValues, [TicketField.LEADER, options.leader]]);
+        const missing = rules.missingOnCreate(options.tags, values);
         if (missing !== undefined) {
             throw new CliError(
                 `this ticket store requires ${missing.what}: pass ${missing.flagUsage} (set in ${rules.configPath})`,

@@ -12,7 +12,7 @@ import { idsOf, type QueueTicketSpec, ticketsOf } from "./queue-fixtures.js";
 const NOW = "2026-12-21T12:00:00Z";
 const MERGED_LEADER = CustomTicketStatusParser.of("closed__merged-leader-master");
 const MERGED = CustomTicketStatusParser.of("closed__merged");
-const DONE = new DoneStatuses([MERGED], new Map([[MERGED_LEADER, "leader"]]));
+const DONE = new DoneStatuses([MERGED], [MERGED_LEADER]);
 
 function find(tickets: readonly Ticket[], id: string): Ticket {
     const ticket = tickets.find((candidate) => candidate.id === id);
@@ -75,7 +75,12 @@ describe("QueueUpdate.queued", () => {
         assert.equal(queued(specs, "t")?.status, "queued");
     });
 
-    for (const [name, dLeader, tLeader] of [["another", "L", "M"], ["no", "L", undefined], ["an empty", "", ""]] as const) {
+    it("GIVEN a dep done for the same leader with other spaces around the name THEN it is queued", () => {
+        const specs = [{ id: "d", status: MERGED_LEADER, leader: '" L "' }, { id: "t", status: "open", deps: ["d"], leader: "L" }];
+        assert.equal(queued(specs, "t")?.status, "queued");
+    });
+
+    for (const [name, dLeader, tLeader] of [["another", "L", "M"], ["no", "L", undefined], ["an empty", "", ""], ["a blank", '" "', '" "']] as const) {
         it(`GIVEN a dep done for a leader and a ticket with ${name} leader THEN it is refused`, () => {
             const specs: QueueTicketSpec[] = [
                 { id: "d", status: MERGED_LEADER, leader: dLeader },

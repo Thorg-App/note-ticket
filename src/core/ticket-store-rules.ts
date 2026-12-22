@@ -5,6 +5,7 @@
  */
 
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { CUSTOM_TICKET_STATUS_RULE, type CustomTicketStatus, CustomTicketStatusParser } from "./custom-ticket-status.js";
 import { DoneStatuses } from "./done-statuses.js";
@@ -21,8 +22,8 @@ export const TAGS_REQUIRED_KEY = "tags_required";
 export const COMMIT_TICKET_CHANGES_KEY = "commit_ticket_changes";
 /** Config key: custom statuses that count as closed (`DoneStatuses`). */
 export const DONE_STATUSES_KEY = "done_statuses";
-/** Config key: `{<custom status>: <declared field>}`, closed only for a dependent with the same field value. */
-export const DONE_STATUSES_FOR_SAME_FIELD_KEY = "done_statuses_for_same_field";
+/** Config key: custom statuses that count as closed only for a dependent with the same leader. Replaces the default. */
+export const DONE_STATUSES_FOR_SAME_LEADER_KEY = "done_statuses_for_same_leader";
 /** Config key: tags whose tickets MUST NOT be set to plain `closed`. */
 export const PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY = "plain_close_refused_for_tags";
 
@@ -44,6 +45,8 @@ const TAG_RULE = "a non-empty tag without spaces, commas or brackets";
  * Names a declared field MUST NOT take: every frontmatter key this tool writes, the key `query`
  * appends, and the words already used as `create` flags (`--description`, ...) or list flags
  * (`--tag=`, `--limit=`), so `--<name>` never means two things.
+ *
+ * WHY not `leader`: stores declared it before it was built in, and may still do so to make it `required`.
  */
 const RESERVED_FIELD_NAMES: ReadonlySet<string> = new Set([
     TicketField.ID,
@@ -97,7 +100,7 @@ export interface MissingCreateValue {
  */
 export class TicketStoreRules {
     /** A store without a config, or with a config that sets none of the rule keys. */
-    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, DoneStatuses.NONE, [], "");
+    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, DoneStatuses.DEFAULT, [], "");
 
     private constructor(
         /** The config these rules came from; `undefined` for `NONE`. */
@@ -128,23 +131,13 @@ export class TicketStoreRules {
 
     /** @throws TicketConfigError for a bad rule. */
     static parsed(configPath: string, config: Record<string, unknown>): TicketStoreRules {
-        const declaredFields = TicketStoreRules.declaredFieldsOf(configPath, config[FIELDS_KEY]);
-        const doneStatuses = TicketStoreRules.doneStatusesOf(configPath, config[DONE_STATUSES_KEY]);
         return new TicketStoreRules(
             configPath,
-            declaredFields,
+            TicketStoreRules.declaredFieldsOf(configPath, config[FIELDS_KEY]),
             TicketStoreRules.booleanOf(configPath, config, DEFAULT_ASSIGNEE_FROM_GIT_KEY, true),
             TicketStoreRules.booleanOf(configPath, config, TAGS_REQUIRED_KEY, false),
             TicketStoreRules.booleanOf(configPath, config, COMMIT_TICKET_CHANGES_KEY, false),
-            new DoneStatuses(
-                doneStatuses,
-                TicketStoreRules.sameFieldDoneStatusesOf(
-                    configPath,
-                    config[DONE_STATUSES_FOR_SAME_FIELD_KEY],
-                    declaredFields,
-                    doneStatuses,
-                ),
-            ),
+            TicketStoreRules.doneStatusesOf(configPath, config),
             TicketStoreRules.refusedTagsOf(configPath, config[PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY]),
             TicketStoreRules.hintOf(configPath, config[PLAIN_CLOSE_HINT_KEY]),
         );
@@ -162,7 +155,7 @@ export class TicketStoreRules {
             this.tagsRequired ||
             this.commitTicketChanges ||
             this.doneStatuses.custom.length > 0 ||
-            this.doneStatuses.sameField.size > 0 ||
+            !isDeepStrictEqual(this.doneStatuses.forSameLeader, DoneStatuses.DEFAULT.forSameLeader) ||
             this.plainCloseRefusedForTags.length > 0
         );
     }
@@ -196,9 +189,34 @@ export class TicketStoreRules {
         return missing === undefined ? undefined : { what: missing.name, flagUsage: `--${missing.name} <value>` };
     }
 
-    private static doneStatusesOf(configPath: string, value: unknown): DoneStatuses["custom"] {
-        return TicketStoreRules.stringListOf(configPath, DONE_STATUSES_KEY, value).map((status) =>
-            TicketStoreRules.doneStatusOf(configPath, DONE_STATUSES_KEY, status),
+    private static doneStatusesOf(configPath: string, config: Record<string, unknown>): DoneStatuses {
+        const custom = TicketStoreRules.doneStatusListOf(configPath, config, DONE_STATUSES_KEY);
+        if (config[DONE_STATUSES_FOR_SAME_LEADER_KEY] === undefined) {
+            // WHY no "in both" error here: the store wrote the status once, and done for all wins.
+            return new DoneStatuses(
+                custom,
+                DoneStatuses.DEFAULT.forSameLeader.filter((status) => !custom.includes(status)),
+            );
+        }
+        const forSameLeader = TicketStoreRules.doneStatusListOf(configPath, config, DONE_STATUSES_FOR_SAME_LEADER_KEY);
+        const inBoth = forSameLeader.find((status) => custom.includes(status));
+        if (inBoth !== undefined) {
+            throw new TicketConfigError(
+                configPath,
+                `lists "${inBoth}" in both "${DONE_STATUSES_KEY}" and "${DONE_STATUSES_FOR_SAME_LEADER_KEY}"; keep it in one`,
+                RULES_FIX_HINT,
+            );
+        }
+        return new DoneStatuses(custom, forSameLeader);
+    }
+
+    private static doneStatusListOf(
+        configPath: string,
+        config: Record<string, unknown>,
+        key: string,
+    ): readonly CustomTicketStatus[] {
+        return TicketStoreRules.stringListOf(configPath, key, config[key]).map((status) =>
+            TicketStoreRules.doneStatusOf(configPath, key, status),
         );
     }
 
@@ -229,45 +247,6 @@ export class TicketStoreRules {
             );
         }
         return CustomTicketStatusParser.of(status);
-    }
-
-    private static sameFieldDoneStatusesOf(
-        configPath: string,
-        value: unknown,
-        declaredFields: readonly DeclaredField[],
-        doneStatuses: DoneStatuses["custom"],
-    ): DoneStatuses["sameField"] {
-        const key = DONE_STATUSES_FOR_SAME_FIELD_KEY;
-        if (value === undefined) {
-            return new Map();
-        }
-        if (typeof value !== "object" || value === null || Array.isArray(value)) {
-            throw new TicketConfigError(
-                configPath,
-                `has "${key}" that is not an object like {"closed__merged-branch": "leader"}`,
-                RULES_FIX_HINT,
-            );
-        }
-        return new Map(
-            Object.entries(value).map(([statusText, field]) => {
-                const status = TicketStoreRules.doneStatusOf(configPath, key, statusText);
-                if (doneStatuses.includes(status)) {
-                    throw new TicketConfigError(
-                        configPath,
-                        `lists "${status}" in both "${DONE_STATUSES_KEY}" and "${key}"; keep it in one`,
-                        RULES_FIX_HINT,
-                    );
-                }
-                if (!declaredFields.some((declared) => declared.name === field)) {
-                    throw new TicketConfigError(
-                        configPath,
-                        `has "${key}" with "${status}": ${JSON.stringify(field)}, which must be a field declared in "${FIELDS_KEY}"`,
-                        RULES_FIX_HINT,
-                    );
-                }
-                return [status, field as string];
-            }),
-        );
     }
 
     private static hintOf(configPath: string, value: unknown): string {
@@ -330,7 +309,7 @@ export class TicketStoreRules {
         if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
             throw new TicketConfigError(
                 configPath,
-                `has a "${FIELDS_KEY}" entry ${JSON.stringify(entry)} that is not an object like {"${FIELD_NAME_KEY}": "leader"}`,
+                `has a "${FIELDS_KEY}" entry ${JSON.stringify(entry)} that is not an object like {"${FIELD_NAME_KEY}": "mechanic"}`,
                 RULES_FIX_HINT,
             );
         }

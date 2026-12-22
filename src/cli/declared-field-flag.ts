@@ -6,7 +6,7 @@ const LONG_FLAG_PREFIX = "--";
 const INLINE_VALUE_SEPARATOR = "=";
 
 /**
- * The CLI spelling of a store's declared fields (`TicketStoreRules.declaredFields`): the flag
+ * The CLI spelling of `leader` and a store's declared fields (`TicketStoreRules.declaredFields`): the flag
  * that names one, and the one rule for a value written into a frontmatter line.
  */
 export class DeclaredFieldFlag {

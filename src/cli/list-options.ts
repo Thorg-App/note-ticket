@@ -1,3 +1,4 @@
+import { TicketField } from "../core/ticket.js";
 import { CliError } from "./cli-error.js";
 import { DeclaredFieldFlag } from "./declared-field-flag.js";
 import { RowLimit } from "./row-limit.js";
@@ -51,7 +52,7 @@ export class ListOptions {
 
     /**
      * @param declaredFieldNames the store's declared fields (`TicketStoreRules`): each takes
-     *   `--<name>=X` or `--<name> X` and filters by exact value. Without a declaration such a
+     *   `--<name>=X` or `--<name> X` and filters by exact value, as the built-in `leader` does. Without a declaration such a
      *   flag is skipped like any other unrecognised argument.
      */
     static parse(args: readonly string[], declaredFieldNames: readonly string[] = []): ListOptions {
@@ -61,15 +62,16 @@ export class ListOptions {
         let limit: string | undefined;
         const positionals: string[] = [];
         const fieldValues = new Map<string, string>();
+        const fieldNames = [TicketField.LEADER, ...declaredFieldNames];
         for (let index = 0; index < args.length; index++) {
             const arg = args[index] as string;
-            const declaredName = ListOptions.declaredFieldOf(arg, declaredFieldNames);
-            if (declaredName !== undefined) {
+            const fieldName = ListOptions.fieldOf(arg, fieldNames);
+            if (fieldName !== undefined) {
                 fieldValues.set(
-                    declaredName,
-                    arg === DeclaredFieldFlag.of(declaredName)
+                    fieldName,
+                    arg === DeclaredFieldFlag.of(fieldName)
                         ? ListOptions.separateValue(args, ++index, arg)
-                        : ListOptions.inlineValue(arg, DeclaredFieldFlag.inlinePrefix(declaredName)),
+                        : ListOptions.inlineValue(arg, DeclaredFieldFlag.inlinePrefix(fieldName)),
                 );
             } else if (arg.startsWith(OPTION_STATUS)) {
                 statusFilter = ListOptions.inlineValue(arg, OPTION_STATUS);
@@ -91,9 +93,9 @@ export class ListOptions {
         return new ListOptions(new TicketFilter(statusFilter, assignee, tag, fieldValues), limit, positionals);
     }
 
-    /** The declared field `arg` names, as `--<name>` or `--<name>=X`; `undefined` for any other argument. */
-    private static declaredFieldOf(arg: string, declaredFieldNames: readonly string[]): string | undefined {
-        return declaredFieldNames.find(
+    /** The field `arg` names, as `--<name>` or `--<name>=X`; `undefined` for any other argument. */
+    private static fieldOf(arg: string, fieldNames: readonly string[]): string | undefined {
+        return fieldNames.find(
             (name) => arg === DeclaredFieldFlag.of(name) || arg.startsWith(DeclaredFieldFlag.inlinePrefix(name)),
         );
     }

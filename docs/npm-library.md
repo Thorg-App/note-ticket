@@ -45,7 +45,7 @@ Installing the package also puts the `ticket` CLI on your bin path. Its usage is
 | **`DepGraph`** | Dependency graph over a set of tickets: ready, blocked, completed epics, cycles, tree. |
 | **`TicketQueue`** | The processing order: running tickets, queued tickets, and tickets that wait only on those. |
 | **`QueueUpdate`** | The rules for putting a ticket in the queue, and for a new dependency on a queued one. |
-| **`DoneStatuses`** | Which statuses count as closed: `closed` plus the store config's `done_statuses` (and, for one dependent, `done_statuses_for_same_field`). `DepGraph.build`, `TicketQueue.build` and `EpicAutoClose.closedEpics` take one. |
+| **`DoneStatuses`** | Which statuses count as closed: `closed` plus the store config's `done_statuses` (and, for one dependent, `done_statuses_for_same_leader`). `DepGraph.build`, `TicketQueue.build` and `EpicAutoClose.closedEpics` take one. |
 | **`TicketStoreRules`** | The store root's config rules (`TicketStoreRules.forStoreRoot(root)`): declared fields, `doneStatuses`, `plainCloseRefusedForTags`, ... |
 | **`TicketRelation`** | The add/remove rules for the `deps` and `links` id arrays. |
 
@@ -138,6 +138,7 @@ writes its flags: nothing is validated or normalized.
 | `type` | `"task"` | Not validated — `bug`/`feature`/`task`/`epic`/`chore` by convention. |
 | `priority` | `"2"` | A STRING, 0 highest … 4 lowest. Not validated. |
 | `assignee` | `git config user.name` | `""` omits the line entirely. |
+| `leader` | `""` | Who leads the ticket. `""` omits the line. |
 | `externalRef` | `""` | Written as the hyphenated `external-ref:` key. |
 | `parent` | `""` | May be a PARTIAL id; the full id is stored. Resolved BEFORE anything is written, so an unresolvable parent creates no file. |
 | `tags` | `""` | Comma-separated, exactly as typed: `"a,b"` → `tags: [a, b]`. Always written — `""` yields `tags: []`. |
@@ -215,7 +216,7 @@ Immutable. Every `with…` method returns a NEW `Ticket` and changes nothing on 
 | `statusUpdatedIso` | `string` | When the status was last set; `""` when absent. |
 | `priority` | `string` | Defaults to `"2"` when the field is absent. |
 | `type` / `isEpic` | `string` / `boolean` | Raw text (`""` when absent); `isEpic` is `type === "epic"`. |
-| `assignee` / `parent` | `string` | `""` when absent. |
+| `assignee` / `leader` / `parent` | `string` | `""` when absent. |
 | `body` | `string` | Markdown after the closing `---`. |
 | `frontmatter` | `Frontmatter` | The whole block, for fields with no named accessor. |
 | `toJsonRecord()` / `toJsonText()` | record / string | Exactly what `ticket query` emits per ticket (fields in file order, then `full_path`). |
@@ -266,9 +267,9 @@ both sides; if you use `TicketRelation.LINK` directly, so must you.
 Build one over any set of tickets and ask graph questions. Ids that no ticket carries are
 treated as **not closed**, so a dangling dependency keeps blocking. "Closed" means a status
 the `DoneStatuses` you pass counts as closed: `closed`, plus the store config's
-`done_statuses`. Pass `DoneStatuses.NONE` for `closed` alone. A status in the config's
-`done_statuses_for_same_field` counts as closed for `ready`, `blocked` and `blockerIdsOf` only when
-both tickets have the same non-empty value in that field; `isClosed` and `completedEpics` ignore it.
+`done_statuses`. Pass `DoneStatuses.DEFAULT` for a store without a config, `DoneStatuses.NONE` for `closed` alone. A status in the config's
+`done_statuses_for_same_leader` counts as closed for `ready`, `blocked` and `blockerIdsOf` only when
+both tickets have the same non-empty `leader`; `isClosed` and `completedEpics` ignore it.
 
 ```typescript
 import { DepGraph, TicketStoreRules } from "note-ticket";

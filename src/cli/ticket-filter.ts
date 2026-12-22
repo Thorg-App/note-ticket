@@ -1,7 +1,7 @@
 import type { Ticket } from "../core/ticket.js";
 
 /**
- * The `--status` / `--assignee` / `--tag` / declared-field selection shared by every listing
+ * The `--status` / `--assignee` / `--tag` / `--leader` / declared-field selection shared by every listing
  * command. All criteria must hold (AND).
  *
  * An empty criterion matches everything, mirroring bash's `filter == ""` guards, so an
@@ -17,7 +17,7 @@ export class TicketFilter {
         private readonly statusFilter: string,
         private readonly assignee: string,
         private readonly tag: string,
-        /** Declared field name -> the exact value it must have (`--leader=alice`). */
+        /** Field name (`leader` or a declared field) -> the exact value it must have (`--leader=alice`). */
         private readonly fieldValues: ReadonlyMap<string, string> = new Map(),
     ) {}
 
@@ -26,7 +26,7 @@ export class TicketFilter {
             this.statusMatches(ticket) &&
             this.assigneeMatches(ticket) &&
             this.tagMatches(ticket) &&
-            this.declaredFieldsMatch(ticket)
+            this.fieldsMatch(ticket)
         );
     }
 
@@ -54,7 +54,7 @@ export class TicketFilter {
     }
 
     /** Same rule as the assignee: an empty value matches everything, an absent field reads as `""`. */
-    private declaredFieldsMatch(ticket: Ticket): boolean {
+    private fieldsMatch(ticket: Ticket): boolean {
         return [...this.fieldValues].every(
             ([name, value]) => value === "" || (ticket.frontmatter.getString(name) ?? "") === value,
         );
