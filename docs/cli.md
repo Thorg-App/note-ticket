@@ -374,6 +374,8 @@ is not part of one and is not listed.
 `dep <id> <dependency-id>`, `undep`, `link <id> <id> [id...]` and `unlink` treat `deps` and
 `links` as arrays of whole ids: `undep`/`unlink` remove exactly the id you name and never a
 similar-looking neighbour, and a ticket that has no `deps:`/`links:` field yet gains one.
+Every command reads a list field in both YAML forms: inline `[a, b]`, and one `- a` line per item,
+which Obsidian's Properties editor writes. A command that changes the list writes it inline.
 `link` is symmetric — every named ticket gains every other one — so it counts one link per
 side (2 tickets = 2 links, 3 tickets = 6), appends new ids in the order you named them, and
 counts a repeated id once, and refuses an argument list in which every id turns out to be the
@@ -410,7 +412,7 @@ file is ordered by the link's own modification time, as `ls -t` orders it.
 
 ## Scripting
 
-`query` prints one JSON object per line — the frontmatter fields in file order, with
+`query` prints one JSON object per line — the frontmatter fields in file order, lists as arrays, with
 `full_path` appended last — and the output is always valid JSON, control characters
 included. `query <jq-filter>` pipes that JSONL through `jq -c "select(<filter>)"`, so
 `jq` must be installed for filtering (only then) and its exit code is passed through;

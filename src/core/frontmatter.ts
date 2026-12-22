@@ -1,6 +1,7 @@
 /**
  * Line-based reader/writer for the YAML *subset* used by ticket frontmatter:
- * `key: value` lines, inline `[a, b]` arrays, double-quoted titles.
+ * `key: value` lines, quoted scalars, and arrays in two forms: inline `[a, b]` (what `ticket`
+ * writes) and a block list of `  - a` lines (what Obsidian's Properties editor writes).
  *
  * WHY-NOT js-yaml: a real YAML parser disagrees with the bash implementation on
  * edge cases (quoting, escapes, type coercion) and would silently change the
@@ -12,16 +13,27 @@ import { LINE_SEPARATOR } from "./text.js";
 
 const FRONTMATTER_MARKER = "---";
 
-/** `  - x`: one item of a YAML block list. */
-const BLOCK_LIST_ITEM = /^\s*-(\s|$)/;
+/** `  - x`: one item of a YAML block list; group 1 is its raw text. */
+const BLOCK_LIST_ITEM = /^\s*-(?:\s+(.*))?$/;
+/** YAML allows these between the items of a block list. */
+const BLANK_OR_COMMENT = /^\s*(?:#.*)?$/;
+/** `a # why` or `"a" # why`: group 1 is the block list item without its comment; a quoted `#` stays. */
+const ITEM_WITH_COMMENT = /^(".*?"|'.*?'|[^"'].*?)\s+#.*$/;
+/** Text that an inline YAML list does not read as that one string unless it is quoted. */
+const NEEDS_QUOTES = /^[&*!|>%@`]|[[\]{},]|(^|\s)#|:(\s|$)/;
 
-/** A `key: value` frontmatter line. `rawValue` is the on-disk text, untouched. */
+/**
+ * A `key: value` frontmatter line. `rawValue` is the on-disk text of that line, untouched: `""`
+ * for a YAML block list, whose items are on the lines below (`Frontmatter.getArray` reads them).
+ */
 export interface FrontmatterEntry {
     readonly key: string;
     readonly rawValue: string;
 }
 
-/** A frontmatter value is either a scalar string or an inline array. */
+const QUOTES = ['"', "'"] as const;
+
+/** A frontmatter value is either a scalar string or an array. */
 export type FrontmatterJsonValue = string | readonly string[];
 
 /**
@@ -29,9 +41,14 @@ export type FrontmatterJsonValue = string | readonly string[];
  * of the format, not of any document.
  */
 export class FrontmatterValue {
-    /** `"My Title"` -> `My Title`. Inner escapes are left as-is (bash parity). */
+    /**
+     * `"My Title"` -> `My Title`, and the same for single quotes, which Obsidian writes around a
+     * value that holds a double quote. Inner escapes are left as-is (bash parity).
+     */
     static unquote(rawValue: string): string {
-        const isQuoted = rawValue.length >= 2 && rawValue.startsWith('"') && rawValue.endsWith('"');
+        const isQuoted =
+            rawValue.length >= 2 &&
+            QUOTES.some((quote) => rawValue.startsWith(quote) && rawValue.endsWith(quote));
         return isQuoted ? rawValue.slice(1, -1) : rawValue;
     }
 
@@ -40,20 +57,35 @@ export class FrontmatterValue {
     }
 
     /**
-     * `[a, b]` -> `["a", "b"]`. Empty items are dropped, so `[]`, `[ ]` and
-     * `[a, , b]` all yield clean arrays.
+     * `[a, "b"]` -> `["a", "b"]`. Empty items are dropped, so `[]`, `[ ]` and
+     * `[a, , b]` all yield clean arrays. A comma always separates, also inside quotes.
      */
     static parseArray(rawValue: string): readonly string[] {
         const inner = FrontmatterValue.isArray(rawValue) ? rawValue.slice(1, -1) : rawValue;
-        return inner
-            .split(",")
-            .map((item) => item.trim())
-            .filter((item) => item !== "");
+        return FrontmatterValue.arrayItems(inner.split(","));
     }
 
-    /** `["a", "b"]` -> `[a, b]` — the on-disk inline form written by `create`. */
+    /** The items of an array from their raw texts, whichever form the array has on disk. */
+    static arrayItems(rawItems: readonly string[]): readonly string[] {
+        return rawItems.map((item) => FrontmatterValue.unquote(item.trim())).filter((item) => item !== "");
+    }
+
+    /**
+     * `["a", "b"]` -> `[a, b]` — the on-disk inline form written by `create`. An item that needs YAML
+     * quotes (`[[note]]`, `#x`) gets them, so a rewrite keeps the quotes that reading stripped.
+     */
     static serializeArray(items: readonly string[]): string {
-        return `[${items.join(", ")}]`;
+        return `[${items.map((item) => FrontmatterValue.quotedIfNeeded(item)).join(", ")}]`;
+    }
+
+    private static quotedIfNeeded(item: string): string {
+        // A quote at one end only: a piece of a quoted item that holds a comma, written back as it was.
+        const isQuotedPiece = QUOTES.some((quote) => item.startsWith(quote) || item.endsWith(quote));
+        if (isQuotedPiece || !NEEDS_QUOTES.test(item)) {
+            return item;
+        }
+        const quote = QUOTES.find((each) => !item.includes(each));
+        return quote === undefined ? item : `${quote}${item}${quote}`;
     }
 
     /** Scalar or array, decided by the raw text — the shape `query` emits as JSON. */
@@ -62,6 +94,13 @@ export class FrontmatterValue {
             ? FrontmatterValue.parseArray(rawValue)
             : FrontmatterValue.unquote(rawValue);
     }
+}
+
+/** A YAML block list found below its key line. */
+interface BlockList {
+    readonly items: readonly string[];
+    /** Index of the line after the last item. */
+    readonly end: number;
 }
 
 /**
@@ -115,7 +154,7 @@ export class Frontmatter {
         return this.indexOfKey(key) >= 0;
     }
 
-    /** Raw on-disk value (quotes and brackets intact), or undefined. */
+    /** Raw on-disk value (quotes and brackets intact, `""` for a block list), or undefined. */
     get(key: string): string | undefined {
         const index = this.indexOfKey(key);
         if (index < 0) {
@@ -124,20 +163,24 @@ export class Frontmatter {
         return Frontmatter.parseLine(this.lines[index] as string)?.rawValue;
     }
 
-    /** Scalar value with surrounding double quotes stripped. */
+    /** Scalar value with surrounding quotes stripped. */
     getString(key: string): string | undefined {
         const rawValue = this.get(key);
         return rawValue === undefined ? undefined : FrontmatterValue.unquote(rawValue);
     }
 
-    /** Inline array value; an absent key yields an empty array. */
+    /** Items of an inline array or a block list, without quotes; an absent key yields an empty array. */
     getArray(key: string): readonly string[] {
-        const rawValue = this.get(key);
-        return rawValue === undefined ? [] : FrontmatterValue.parseArray(rawValue);
+        const index = this.indexOfKey(key);
+        if (index < 0) {
+            return [];
+        }
+        return this.blockListAt(index)?.items ?? FrontmatterValue.parseArray(this.get(key) as string);
     }
 
     /**
-     * Set a field, preserving key order for an existing key.
+     * Set a field, preserving key order for an existing key. The items of a block list go with
+     * the old value: left behind, they would be invalid YAML below the new one.
      *
      * WHY prepend for a new key: bash `update_yaml_field` inserts after the
      * opening `---`, so a newly added field becomes the FIRST entry. Verified
@@ -149,36 +192,52 @@ export class Frontmatter {
         if (index < 0) {
             return new Frontmatter([line, ...this.lines]);
         }
-        const lines = [...this.lines];
-        lines[index] = line;
-        return new Frontmatter(lines);
+        return this.withLinesReplaced(index, [line]);
     }
 
-    /**
-     * Drop a field, with its items when it is a YAML block list (Obsidian rewrites lists so):
-     * items left behind would become part of the field above. Idempotent — absent keys are a no-op.
-     */
+    /** Drop a field, with its items when it is a block list. Idempotent — absent keys are a no-op. */
     withoutField(key: string): Frontmatter {
         const index = this.indexOfKey(key);
-        if (index < 0) {
-            return this;
-        }
-        let end = index + 1;
-        if (this.get(key) === "") {
-            while (end < this.lines.length && BLOCK_LIST_ITEM.test(this.lines[end] as string)) {
-                end++;
-            }
-        }
-        return new Frontmatter([...this.lines.slice(0, index), ...this.lines.slice(end)]);
+        return index < 0 ? this : this.withLinesReplaced(index, []);
     }
 
     /** Field values keyed and ordered as on disk — the payload `query` serializes. */
     toJsonRecord(): Record<string, FrontmatterJsonValue> {
         const record: Record<string, FrontmatterJsonValue> = {};
-        for (const entry of this.entries()) {
-            record[entry.key] = FrontmatterValue.toJson(entry.rawValue);
-        }
+        this.lines.forEach((line, index) => {
+            const entry = Frontmatter.parseLine(line);
+            if (entry) {
+                record[entry.key] = this.blockListAt(index)?.items ?? FrontmatterValue.toJson(entry.rawValue);
+            }
+        });
         return record;
+    }
+
+    /** The field whose key line is at `index`, block list items included, replaced by `replacement`. */
+    private withLinesReplaced(index: number, replacement: readonly string[]): Frontmatter {
+        const end = this.blockListAt(index)?.end ?? index + 1;
+        return new Frontmatter([...this.lines.slice(0, index), ...replacement, ...this.lines.slice(end)]);
+    }
+
+    /** The block list below the key line at `keyIndex`; undefined when the field is not one. */
+    private blockListAt(keyIndex: number): BlockList | undefined {
+        const keyLineValue = Frontmatter.parseLine(this.lines[keyIndex] as string)?.rawValue;
+        if (keyLineValue === undefined || !BLANK_OR_COMMENT.test(keyLineValue)) {
+            return undefined;
+        }
+        const rawItems: string[] = [];
+        let end = keyIndex + 1;
+        for (let index = end; index < this.lines.length; index++) {
+            const line = this.lines[index] as string;
+            const item = BLOCK_LIST_ITEM.exec(line);
+            if (item !== null) {
+                rawItems.push((item[1] ?? "").replace(ITEM_WITH_COMMENT, "$1"));
+                end = index + 1;
+            } else if (!BLANK_OR_COMMENT.test(line)) {
+                break;
+            }
+        }
+        return rawItems.length === 0 ? undefined : { items: FrontmatterValue.arrayItems(rawItems), end };
     }
 
     private indexOfKey(key: string): number {

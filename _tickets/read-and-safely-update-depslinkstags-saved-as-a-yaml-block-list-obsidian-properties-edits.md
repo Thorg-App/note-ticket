@@ -1,11 +1,12 @@
 ---
+closed_iso: 2026-12-22T15:37:36Z
 id: tid_1091_e
 title: "Read and safely update deps/links/tags saved as a YAML block list (Obsidian Properties edits)"
-status: open
+status: closed
 deps: []
 links: []
 created_iso: 2026-12-22T00:47:15Z
-status_updated_iso: 2026-12-22T00:47:15Z
+status_updated_iso: 2026-12-22T15:37:36Z
 type: bug
 priority: 1
 assignee: CC_WITH-nickolaykondratyev

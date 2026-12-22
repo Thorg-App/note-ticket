@@ -118,6 +118,17 @@ describe("FileTicketManager.get with a digit-only id", () => {
     });
 });
 
+describe("FileTicketManager with a YAML block list", () => {
+    it("GIVEN block-form deps THEN setStatus queued refuses the unclosed one", () => {
+        const manager = managerOf();
+        mkdirSync(manager.ticketsDir, { recursive: true });
+        const blockDeps = ticketFileOf(ID_A, "Work").replace("status: open", `status: open\ndeps:\n  - ${ID_B}`);
+        writeFileSync(join(manager.ticketsDir, "work.md"), blockDeps);
+        writeFileSync(join(manager.ticketsDir, "other.md"), ticketFileOf(ID_B, "Other"));
+        assert.throws(() => manager.setStatus(ID_A, "queued"), UnclosedDepsError);
+    });
+});
+
 describe("FileTicketManager.create", () => {
     it("writes the leader of the input", () => {
         assert.equal(managerOf().create({ title: "Led", leader: "ann" }).leader, "ann");

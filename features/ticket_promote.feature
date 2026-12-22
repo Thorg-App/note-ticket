@@ -41,6 +41,12 @@ Feature: promote tickets whose recorded commits are merged
     When I run "ticket promote --from closed__leader --to closed__master --commits-field merged_commits --into main"
     Then ticket "pro-001" should have status "closed__master"
 
+  Scenario: Entries saved as a YAML block list are all checked
+    Given ticket "pro-001" has frontmatter line "merged_commits:"
+    And ticket "pro-001" has frontmatter line "  - app:<sha of landed>"
+    When I run "ticket promote --from closed__leader --to closed__master --commits-field merged_commits --into main"
+    Then ticket "pro-001" should have status "closed__master"
+
   Scenario: A ticket with one commit not yet in the ref stays
     Given ticket "pro-001" has frontmatter line "merged_commits: [app:<sha of landed>, app:<sha of pending>]"
     When I run "ticket promote --from closed__leader --to closed__master --commits-field merged_commits --into main"

@@ -150,7 +150,7 @@ export class Ticket {
         return this.frontmatter.getString(TicketField.ID) ?? "";
     }
 
-    /** Title with the surrounding double quotes stripped; inner escapes kept as on disk. */
+    /** Title with the surrounding quotes stripped; inner escapes kept as on disk. */
     get title(): string {
         return this.frontmatter.getString(TicketField.TITLE) ?? "";
     }
@@ -165,7 +165,7 @@ export class Ticket {
     }
 
     /**
-     * The inline id array under `key`, empty when the field is absent.
+     * The id array under `key` (inline or a YAML block list), empty when the field is absent.
      *
      * WHY public: `TicketRelation` addresses `deps`/`links` by field name and MUST read them
      * exactly as the accessors below do — two expressions of "an id array of this ticket"
@@ -296,7 +296,7 @@ export class Ticket {
         return this.withFrontmatter(this.frontmatter.withoutField(key));
     }
 
-    /** `withField` for id arrays: `["a", "b"]` is written as the inline `[a, b]`. */
+    /** `withField` for id arrays: `["a", "b"]` is written as the inline `[a, b]`, also over a YAML block list. */
     withArrayField(key: string, items: readonly string[]): Ticket {
         return this.withField(key, FrontmatterValue.serializeArray(items));
     }

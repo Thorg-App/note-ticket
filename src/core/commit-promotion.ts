@@ -2,12 +2,11 @@
  * Whether a ticket's recorded commits have all landed in a ref — the check behind
  * `promote`. A ticket records them in a frontmatter field the caller names (no field name is
  * built in), one entry per commit: `<repo dir relative to the store root>:<sha>`, e.g.
- * `[app:1a2b3c4, docs:5d6e7f8]` or a single scalar `app:1a2b3c4`.
+ * `[app:1a2b3c4, docs:5d6e7f8]` (or the same as a YAML block list) or a single scalar `app:1a2b3c4`.
  */
 
 import { join } from "node:path";
 
-import { FrontmatterValue } from "./frontmatter.js";
 import type { CommitAncestry } from "./git.js";
 import type { Ticket } from "./ticket.js";
 
@@ -58,7 +57,7 @@ export class CommitPromotion {
 
     /** Every entry is checked, so the user sees all problems of a ticket in one run. */
     verdictFor(ticket: Ticket): CommitPromotionVerdict {
-        const entries = this.entriesOf(ticket);
+        const entries = ticket.arrayField(this.commitsField);
         if (entries.length === 0) {
             return { kind: "no-entries" };
         }
@@ -79,16 +78,6 @@ export class CommitPromotion {
             return { kind: "problems", issues };
         }
         return allMerged ? { kind: "merged" } : { kind: "not-merged" };
-    }
-
-    /** A list or one scalar; quotes around a value or an item are dropped. */
-    private entriesOf(ticket: Ticket): readonly string[] {
-        const rawValue = ticket.frontmatter.get(this.commitsField);
-        if (rawValue === undefined) {
-            return [];
-        }
-        const items = FrontmatterValue.isArray(rawValue) ? FrontmatterValue.parseArray(rawValue) : [rawValue];
-        return items.map((item) => FrontmatterValue.unquote(item)).filter((item) => item !== "");
     }
 
     private ancestryOf(entry: string): CommitAncestry | "malformed-entry" {

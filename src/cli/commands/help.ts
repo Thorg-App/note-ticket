@@ -78,7 +78,7 @@ Usage: ${cmd} <command> [args]
 
     private static query(cmd: string): string {
         return `query: one JSON object per ticket: every frontmatter key plus full_path. Values are
-strings (priority too: "1"), except [a, b] values (deps, links, tags), which are arrays:
+strings (priority too: "1"), except lists (deps, links, tags), which are arrays:
   ${cmd} query 'select(.status == "in_progress")'                  # tickets in progress
   ${cmd} query 'select(.type == "bug" and .priority == "0") | .id'  # ids of P0 bugs
   ${cmd} query 'select(any(.tags[]?; . == "auth")) | .full_path'    # files tagged auth
@@ -109,8 +109,8 @@ deps: ids this ticket waits on; each blocks it until closed.
 queued_behind: ids this queued ticket comes after; each holds it only while itself queued.
 links: related ids; a link MUST be listed in both files. Status commands also set status_updated_iso (closed_iso on close).
 Optional keys: assignee, leader, parent (an id), external-ref, created_from_dir, closed_iso, profile.
-Keep one 'key: value' per line, arrays as [a, b]. The filename is cosmetic: rename it (keep .md),
-or move it into any non-hidden subfolder.
+Keep one 'key: value' per line, arrays as [a, b] (a YAML block list is read too).
+The filename is cosmetic: rename it (keep .md), or move it into any non-hidden subfolder.
 `;
     }
 

@@ -70,7 +70,7 @@ Design rules:
   The visualization imports core/ only.
 - **Hand-rolled frontmatter parser**, not js-yaml. WHY-NOT a YAML library: the bash
   implementation is line-based over a constrained subset (`key: value`, inline
-  `[a, b]` arrays, double-quoted titles); a real YAML parser has different
+  `[a, b]` arrays, double-quoted titles; block lists since #25); a real YAML parser has different
   edge-case behavior and would silently change the on-disk contract the BDD suite
   pins. The subset parser is ~100 lines and byte-for-byte compatible.
 - **Zero runtime npm dependencies** for the CLI (Node stdlib suffices).
@@ -517,6 +517,11 @@ on 2026-07-30 (`nid_r3mp6uylht7t77iwxtuqvhxv2_e`), and #20 on
    **Owner decision 2026-12-14 (`tid_96_e`).**
    Pinned by `features/id_resolution.feature` → "A digit-only id never falls back to a
    substring match" and `test/id.test.ts` → "IdResolver with a digit-only search".
+
+25. **A YAML block list is an array, and quotes around items and single quotes around values are
+   stripped.** bash read only inline `[a, b]`, so a list saved by Obsidian's Properties editor
+   (`deps:` then `  - tid_2_e`) looked empty and an update left its item lines behind.
+   **Owner decision 2026-12-22 (`tid_1091_e`).** Pinned by `features/ticket_block_lists.feature`.
 
 Two notes carried over from the harness README, still true of the TS side:
 `harness.HOSTILE_TITLES` deliberately contained no `|` (#3), no tab (#5) and no newline (#11).

@@ -146,7 +146,7 @@ export class QueueUpdate {
         };
     }
 
-    /** WHY removed first: overwriting only the key line of a block list would leave its old items behind. */
+    /** Removed first, so that `queued_behind` is the first field after a move too, as when it is new. */
     private static behind(ticket: Ticket, behindIds: readonly string[]): Ticket {
         return behindIds.length === 0
             ? ticket

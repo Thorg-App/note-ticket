@@ -202,7 +202,8 @@ for (const epic of manager.autoCloseEpics()) {
 Immutable. Every `with…` method returns a NEW `Ticket` and changes nothing on disk; persist with
 `manager.save(...)`.
 
-**Reads** (interpreted values — quotes stripped, arrays split):
+**Reads** (interpreted values — quotes stripped, arrays split; an array may be inline `[a, b]` or a YAML
+block list, as Obsidian's Properties editor writes it):
 
 | Accessor | Type | Notes |
 |---|---|---|
@@ -223,7 +224,8 @@ Immutable. Every `with…` method returns a NEW `Ticket` and changes nothing on 
 
 **Writes** — the escape hatch for field-level edits the `TicketManager` interface has no
 dedicated method for. They take **RAW** frontmatter text (what goes after `key: `), so a value
-that needs quoting or brackets must arrive that way; `withArrayField` does the bracketing for you.
+that needs quoting or brackets must arrive that way; `withArrayField` does the bracketing for you
+and quotes an item that needs YAML quotes (an item that holds a comma is not supported).
 Use `TicketField` for the key rather than spelling it out.
 
 ```typescript
@@ -363,7 +365,7 @@ Reach for these when `TicketManager` is not enough:
 | `TicketId.ofCounter(n)` | `tid_<n>_e`, the id for a claimed counter number. |
 | `EpicAutoClose.closedEpics(tickets, nowIso)` | The whole auto-close run as a PURE function: the epics it would close, already stamped. Save them yourself, or just show them. |
 | `TICKET_TYPE_EPIC` | The `type` value that makes a ticket an epic — the one type that changes behavior. |
-| `Frontmatter`, `FrontmatterValue`, `TicketDocument`, `FrontmatterEntry`, `FrontmatterJsonValue` | The frontmatter layer `Ticket.frontmatter` / `Ticket.document` hand back. Values are RAW; `FrontmatterValue` interprets them. |
+| `Frontmatter`, `FrontmatterValue`, `TicketDocument`, `FrontmatterEntry`, `FrontmatterJsonValue` | The frontmatter layer `Ticket.frontmatter` / `Ticket.document` hand back. `get`/`entries` values are RAW (`""` for a YAML block list; read it with `getArray`); `FrontmatterValue` interprets them. |
 | `Clock`, `SystemClock`, `FixedClock` | The timestamp source, injectable through `FileTicketManagerOptions`. |
 
 ## Guarantees and gotchas

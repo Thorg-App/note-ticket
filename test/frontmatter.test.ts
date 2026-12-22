@@ -54,6 +54,27 @@ describe("FrontmatterValue", () => {
         assert.deepEqual(FrontmatterValue.parseArray("[a, , b]"), ["a", "b"]);
     });
 
+    it("strips the quotes of inline array items", () => {
+        assert.deepEqual(FrontmatterValue.parseArray(`["a", 'b', ""]`), ["a", "b"]);
+    });
+
+    // Obsidian writes a value that holds a double quote this way.
+    it("strips surrounding single quotes", () => {
+        assert.equal(FrontmatterValue.unquote(`'He said "hi"'`), 'He said "hi"');
+    });
+
+    for (const item of ["[[My note]]", "#x", "x: y", 'say "hi": x']) {
+        it(`quotes an array item that needs it and reads it back: ${item}`, () => {
+            const inline = FrontmatterValue.serializeArray([item]);
+            assert.deepEqual([inline === `[${item}]`, FrontmatterValue.parseArray(inline)], [false, [item]]);
+        });
+    }
+
+    it("writes a quoted item that holds a comma back as it was", () => {
+        const inline = '["a, b", c]';
+        assert.equal(FrontmatterValue.serializeArray(FrontmatterValue.parseArray(inline)), inline);
+    });
+
     it("serializes an array in the on-disk inline form", () => {
         assert.equal(FrontmatterValue.serializeArray(["a", "b"]), "[a, b]");
     });
@@ -174,6 +195,72 @@ describe("Frontmatter", () => {
     it("builds a block from entries", () => {
         const built = Frontmatter.fromEntries([{ key: "id", rawValue: "x" }]);
         assert.deepEqual(built.toLines(), ["id: x"]);
+    });
+});
+
+// The shapes are what Obsidian 1.12.7 writes for a list field after an edit in its Properties editor.
+describe("Frontmatter with YAML block lists", () => {
+    const LINES = [
+        "id: x",
+        "deps:",
+        "  - tid_2_e",
+        '  - "2024"',
+        "  - 'q\"q: r'",
+        "  - ",
+        '  - ""',
+        "links: []",
+        "tags:",
+        "- a",
+        "",
+        "# why b",
+        "    -   b  ",
+        "",
+        "none:",
+    ];
+    const frontmatter = Frontmatter.fromLines(LINES);
+
+    it("reads the items without quotes and drops empty ones", () => {
+        assert.deepEqual(frontmatter.getArray("deps"), ["tid_2_e", "2024", 'q"q: r']);
+    });
+
+    it("reads items at any indentation, past blank and comment lines", () => {
+        assert.deepEqual(frontmatter.getArray("tags"), ["a", "b"]);
+    });
+
+    it("reads a key without a value or items as an empty array", () => {
+        assert.deepEqual(frontmatter.getArray("none"), []);
+    });
+
+    it("drops the comment of an item, but not a quoted #", () => {
+        const commented = Frontmatter.fromLines(["deps:", "  - a # first", '  - "b" # second', '  - "c # d"', "  - e#f"]);
+        assert.deepEqual(commented.getArray("deps"), ["a", "b", "c # d", "e#f"]);
+    });
+
+    it("reads and replaces the items below a key line that ends in a comment", () => {
+        const commented = Frontmatter.fromLines(["deps: # why", "  - a"]);
+        assert.deepEqual([commented.getArray("deps"), commented.withField("deps", "[b]").toLines()], [["a"], ["deps: [b]"]]);
+    });
+
+    it("emits block lists as arrays in the query record", () => {
+        assert.deepEqual(frontmatter.toJsonRecord(), {
+            id: "x",
+            deps: ["tid_2_e", "2024", 'q"q: r'],
+            links: [],
+            tags: ["a", "b"],
+            none: "",
+        });
+    });
+
+    it("replaces the items with the key line when the field is set", () => {
+        assert.deepEqual(frontmatter.withField("tags", "[c]").toLines(), [...LINES.slice(0, 8), "tags: [c]", "", "none:"]);
+    });
+
+    it("removes the items with the field", () => {
+        assert.deepEqual(frontmatter.withoutField("tags").toLines(), [...LINES.slice(0, 8), "", "none:"]);
+    });
+
+    it("keeps the block lists byte for byte when another field changes", () => {
+        assert.deepEqual(frontmatter.withField("id", "y").toLines(), ["id: y", ...LINES.slice(1)]);
     });
 });
 
