@@ -32,8 +32,7 @@ Feature: Ticket Status Management
     And the output should be "Updated test-0001 -> punted"
     And ticket "test-0001" should have field "status" with value "punted"
 
-  # queued: handed off, waiting for a free agent, a slot or its deps; no agent works on it yet
-  # (in_progress means one does). Built in so help names it.
+  # queued: ready to start, waits only for a free slot. Its rules: ticket_queue.feature.
   Scenario: Set status to queued
     When I run "ticket status test-0001 queued"
     Then the command should succeed

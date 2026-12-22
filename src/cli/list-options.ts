@@ -1,3 +1,4 @@
+import { TicketField } from "../core/ticket.js";
 import { CliError } from "./cli-error.js";
 import { DeclaredFieldFlag } from "./declared-field-flag.js";
 import { RowLimit } from "./row-limit.js";
@@ -11,7 +12,7 @@ const OPTION_TAG = "--tag=";
 const OPTION_LIMIT = "--limit=";
 
 /**
- * Command-line options of the listing commands (`ls`, `ready`, `blocked`, `closed`).
+ * Command-line options of the listing commands (`ls`, `ready`, `blocked`, `closed`, `next`, `queued`).
  *
  * WHY one parser for the union of the four flag sets rather than one per command: each
  * bash command loop consumes `-a`/`-T` values identically and silently skips anything it
@@ -29,6 +30,8 @@ export class ListOptions {
          * lines: ''`) but defaults to 20 when the flag is missing, so the two must differ.
          */
         readonly limitText: string | undefined,
+        /** Skipped arguments that are not flags. Only `queued` reads them, to catch a mistyped `queue <id>`. */
+        readonly positionals: readonly string[],
     ) {}
 
     /** Assignee + tag only — the filter of every command that fixes the status itself. */
@@ -49,7 +52,7 @@ export class ListOptions {
 
     /**
      * @param declaredFieldNames the store's declared fields (`TicketStoreRules`): each takes
-     *   `--<name>=X` or `--<name> X` and filters by exact value. Without a declaration such a
+     *   `--<name>=X` or `--<name> X` and filters by exact value, as the built-in `leader` does. Without a declaration such a
      *   flag is skipped like any other unrecognised argument.
      */
     static parse(args: readonly string[], declaredFieldNames: readonly string[] = []): ListOptions {
@@ -57,16 +60,18 @@ export class ListOptions {
         let assignee = "";
         let tag = "";
         let limit: string | undefined;
+        const positionals: string[] = [];
         const fieldValues = new Map<string, string>();
+        const fieldNames = [TicketField.LEADER, ...declaredFieldNames];
         for (let index = 0; index < args.length; index++) {
             const arg = args[index] as string;
-            const declaredName = ListOptions.declaredFieldOf(arg, declaredFieldNames);
-            if (declaredName !== undefined) {
+            const fieldName = ListOptions.fieldOf(arg, fieldNames);
+            if (fieldName !== undefined) {
                 fieldValues.set(
-                    declaredName,
-                    arg === DeclaredFieldFlag.of(declaredName)
+                    fieldName,
+                    arg === DeclaredFieldFlag.of(fieldName)
                         ? ListOptions.separateValue(args, ++index, arg)
-                        : ListOptions.inlineValue(arg, DeclaredFieldFlag.inlinePrefix(declaredName)),
+                        : ListOptions.inlineValue(arg, DeclaredFieldFlag.inlinePrefix(fieldName)),
                 );
             } else if (arg.startsWith(OPTION_STATUS)) {
                 statusFilter = ListOptions.inlineValue(arg, OPTION_STATUS);
@@ -80,15 +85,17 @@ export class ListOptions {
                 assignee = ListOptions.separateValue(args, ++index, arg);
             } else if (arg === OPTION_TAG_SHORT) {
                 tag = ListOptions.separateValue(args, ++index, arg);
+            } else if (!arg.startsWith("-")) {
+                positionals.push(arg);
             }
             // Unrecognised arguments are skipped, as in bash.
         }
-        return new ListOptions(new TicketFilter(statusFilter, assignee, tag, fieldValues), limit);
+        return new ListOptions(new TicketFilter(statusFilter, assignee, tag, fieldValues), limit, positionals);
     }
 
-    /** The declared field `arg` names, as `--<name>` or `--<name>=X`; `undefined` for any other argument. */
-    private static declaredFieldOf(arg: string, declaredFieldNames: readonly string[]): string | undefined {
-        return declaredFieldNames.find(
+    /** The field `arg` names, as `--<name>` or `--<name>=X`; `undefined` for any other argument. */
+    private static fieldOf(arg: string, fieldNames: readonly string[]): string | undefined {
+        return fieldNames.find(
             (name) => arg === DeclaredFieldFlag.of(name) || arg.startsWith(DeclaredFieldFlag.inlinePrefix(name)),
         );
     }

@@ -22,8 +22,9 @@ export const TICKET_STATUS_DONE = "done";
  */
 export const TICKET_STATUS_PUNTED = "punted";
 /**
- * Handed off, waiting for a free agent, a slot or its deps; no one works on it yet (`in_progress`
- * means someone does). Like `punted`: NOT active (`ready`/`blocked` skip it), and a queued
+ * Ready to start, waits only for a free slot (agent, machine); no one works on it yet
+ * (`in_progress` means someone does). Waiting for other work is `deps`: a ticket with an unclosed
+ * one cannot be queued (`QueueUpdate`). The order is `TicketQueue`'s. Like `punted`: NOT active (`ready`/`blocked` skip it), and a queued
  * dependency still blocks its dependents.
  */
 export const TICKET_STATUS_QUEUED = "queued";
@@ -91,10 +92,14 @@ export class TicketField {
     static readonly TITLE = "title";
     static readonly STATUS = "status";
     static readonly DEPS = "deps";
+    /** Optional: ids a queued ticket comes after (`TicketQueue`). */
+    static readonly QUEUED_BEHIND = "queued_behind";
     static readonly LINKS = "links";
     static readonly TAGS = "tags";
     static readonly PRIORITY = "priority";
     static readonly ASSIGNEE = "assignee";
+    /** Optional: who leads the ticket (`DoneStatuses.countsAsClosedFor` compares it). */
+    static readonly LEADER = "leader";
     static readonly PROFILE = "profile";
     static readonly PARENT = "parent";
     static readonly TYPE = "type";
@@ -175,6 +180,11 @@ export class Ticket {
         return this.arrayField(TicketField.DEPS);
     }
 
+    /** Ids this ticket comes after in the queue; each holds it only while itself queued. */
+    get queuedBehind(): readonly string[] {
+        return this.arrayField(TicketField.QUEUED_BEHIND);
+    }
+
     /** Ids of related tickets. `link` keeps this symmetric, but hand edits need not. */
     get links(): readonly string[] {
         return this.arrayField(TicketField.LINKS);
@@ -190,9 +200,19 @@ export class Ticket {
         return priority === undefined || priority === "" ? DEFAULT_PRIORITY : priority;
     }
 
+    /** When the status was last set, `""` when the file does not say. */
+    get statusUpdatedIso(): string {
+        return this.frontmatter.getString(TicketField.STATUS_UPDATED_ISO) ?? "";
+    }
+
     /** `""` when the file carries no `assignee` line. */
     get assignee(): string {
         return this.frontmatter.getString(TicketField.ASSIGNEE) ?? "";
+    }
+
+    /** Who leads the ticket, `""` when the file carries no `leader` line. */
+    get leader(): string {
+        return this.frontmatter.getString(TicketField.LEADER) ?? "";
     }
 
     /** Free-text `type` as the file spells it (`task`, `epic`, …), `""` when absent. */

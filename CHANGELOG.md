@@ -3,7 +3,11 @@
 ## [Unreleased]
 
 ### Added
-- Built-in `queued` status (`TICKET_STATUS_QUEUED`): handed off, waiting for a free agent, a slot or its deps, with no one on it yet (`in_progress`: someone works on it now). It behaves as before as a custom status: `ready`/`blocked` skip it and it still blocks its dependents. `ticket help` and `--help-full-cli` name it. A custom status within 1 edit of a built-in one, ignoring case (`queud`, `Queued`, `inprogress`), is now refused as a typo by `status`, `promote` and `done_statuses`; library: `CustomTicketStatusParser.of` throws the new `TicketStatusLookalikeError`.
+- Queue: `queued` now means ready to start, waiting only for a free slot. New commands `queue <id> [--behind <id>...]`, `next` (queued tickets that may start now, best first) and `queued` (the whole line, with what each ticket still waits for). Order: priority, then longest queued; `--behind` (frontmatter `queued_behind`) adds a hard order that holds only while the ticket ahead is itself queued. `dep` on a queued ticket sets it back to `open` when a dependency is not closed. Library: `TicketQueue`, `QueueUpdate`, `UnclosedDepsError`, `QueueCycleError`, `Ticket.queuedBehind`, `Ticket.statusUpdatedIso`.
+- `leader`: a built-in optional field that names who leads the ticket. `create --leader <name>`, `set <id> leader [<name>]`, and `--leader=X` on every list command, without a config. A config that declares `leader` in `fields` still works, `required` included; `create` now writes it before all other declared fields, wherever the config lists it. Library: `Ticket.leader`, `TicketField.LEADER`, `NewTicketInput.leader`.
+- `done_statuses_for_same_leader` in `ticket_config.json`: custom statuses that count as closed only for a dependent with the same leader; default `["closed__merged-leader-master"]`, `[]` turns it off (`ready`, `blocked`, `show`, `queue`, `queued`, `next`). Library: `DoneStatuses.DEFAULT`, `DoneStatuses.forSameLeader`, `DoneStatuses.countsAsClosedFor`, `DepGraph.isClosedFor`.
+- `set <id> priority <0-4>`.
+- Built-in `queued` status (`TICKET_STATUS_QUEUED`): no one works on it yet (`in_progress`: someone does). `ready`/`blocked` skip it and it still blocks its dependents. `ticket help` and `--help-full-cli` name it. A custom status within 1 edit of a built-in one, ignoring case (`queud`, `Queued`, `inprogress`), is now refused as a typo by `status`, `promote` and `done_statuses`; library: `CustomTicketStatusParser.of` throws the new `TicketStatusLookalikeError`.
 - Store rules in `ticket_config.json` (the config of the directory holding `_tickets`), all optional; without them nothing changes:
   - `fields`: declared frontmatter fields. `create --<field> <value>` writes them (config order, before `tags`), `required: true` makes `create` refuse a ticket without one, and `ls`/`ready`/`blocked`/`closed` filter with `--<field>=X` / `--<field> X`.
   - `tags_required`: `create` refuses a ticket without `--tags` (exit 1, nothing written, no id claimed).
@@ -24,6 +28,7 @@
 - New `punted` status (`ticket status <id> punted`): the ticket is deferred to the future. A punted ticket is not listed by `ready`/`blocked`, still appears in status-unfiltered listings (`ls`, `query`), and — unlike `closed` — keeps blocking tickets that depend on it.
 
 ### Changed
+- **BREAKING:** `status <id> queued` and `setStatus(id, "queued")` are refused while a dependency is not closed, and leave a ticket that is already queued unchanged (no new `status_updated_iso`). `promote --to queued` is refused. `queued_behind` is a built-in key, so a config MUST NOT declare it as a field.
 - **Config, BREAKING:** a `ticket_config.json` that lists `queued` in `done_statuses`, or a name within 1 edit of a built-in status, ignoring case (`queud`, `Closed`), now fails to load (built-in names and their near misses are refused there). Remove or rename it.
 - **BREAKING:** `status`/`promote` refuse a custom name within 1 edit of a built-in status, also one already on disk (`queue`, `close`, `Open`). `reopen` and `pinned` (2 edits away) still pass.
 - **Library, BREAKING:** `DepGraph.build(tickets, doneStatuses)` and `EpicAutoClose.closedEpics(tickets, now, doneStatuses)` take the statuses that count as closed; pass `TicketStoreRules.forStoreRoot(root).doneStatuses`, or `DoneStatuses.NONE` for the old behavior. `DoneStatuses` and `TicketStoreRules` are now exported. `FileTicketManager.setStatus`/`autoCloseEpics` read the store root's config on each call.
@@ -71,6 +76,7 @@
 - `closed` now rejects a `--limit=` that is not a plain count (`Error: --limit must be a whole number of rows, got 'abc'`). The value used to be handed to `head -n`, which silently accepted `--limit=2k` as 2048, `--limit=-1` as "all but the last one", and reported `head: invalid number of lines` for a typo. `--limit=0` now prints nothing and exits 0; it used to exit 141 or 0 depending on a race between `awk` and `head`.
 
 ### Fixed
+- Removing a field that is a YAML block list (Obsidian rewrites lists so) removes its items too, so `start`/`close` on a ticket with a block-form `queued_behind` leaves no stray lines.
 - `query` now escapes control characters, so its JSONL is always valid JSON. A tab in a title (`tk create $'a\tb'`) used to be emitted raw, which made `query` unparseable and `query <filter>` fail inside jq with `Invalid string: control characters ... must be escaped`
 - `ready` and `blocked` no longer truncate a title at a `|` character (e.g. `tk create "Ship it | phase 2"` listed as `Ship it `); `blocked` also no longer prints the rest of such a title where the blocker list belongs
 - Awk frontmatter parsers no longer re-enter frontmatter parsing when body contains `---` horizontal rules

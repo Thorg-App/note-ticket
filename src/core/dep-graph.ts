@@ -4,8 +4,8 @@
  *
  * `deps` edges point from a ticket to what it waits on. An UNKNOWN dependency id
  * counts as not-closed, i.e. it blocks — a dangling reference must never make a
- * ticket look actionable. "Closed" is `DoneStatuses.countsAsClosed`: `closed` plus the
- * store's configured done statuses.
+ * ticket look actionable. "Closed" is `DoneStatuses`' decision: `closed` plus the store's
+ * configured done statuses, and for one dependent also its same-leader done statuses.
  */
 
 import type { DoneStatuses } from "./done-statuses.js";
@@ -44,26 +44,26 @@ export interface TreeOptions {
     readonly full: boolean;
 }
 
-/** Orders listings the way `ready`/`blocked` do: priority first, then id. */
-class TicketOrder {
+/** Orders listings the way `ready`/`blocked` do: priority first, then id. Shared with `TicketQueue`. */
+export class TicketOrder {
     static byPriorityThenId(left: Ticket, right: Ticket): number {
-        return TicketOrder.comparePriority(left.priority, right.priority) || TicketOrder.compareId(left.id, right.id);
+        return TicketOrder.comparePriority(left.priority, right.priority) || TicketOrder.compareText(left.id, right.id);
     }
 
     /**
      * Numeric when both sides are numbers, lexicographic otherwise — mirrors awk's
      * strnum comparison, which the bash sort relies on for `0`..`4`.
      */
-    private static comparePriority(left: string, right: string): number {
+    static comparePriority(left: string, right: string): number {
         const leftNumber = Number(left);
         const rightNumber = Number(right);
         if (!Number.isNaN(leftNumber) && !Number.isNaN(rightNumber)) {
             return leftNumber - rightNumber;
         }
-        return TicketOrder.compareId(left, right);
+        return TicketOrder.compareText(left, right);
     }
 
-    private static compareId(left: string, right: string): number {
+    static compareText(left: string, right: string): number {
         return left < right ? -1 : left > right ? 1 : 0;
     }
 }
@@ -118,6 +118,12 @@ export class DepGraph {
         return ticket !== undefined && this.isTicketClosed(ticket);
     }
 
+    /** `isClosed` as `dependent` sees it: a same-leader done status counts for it too. */
+    isClosedFor(dependent: Ticket, dependencyId: string): boolean {
+        const dependency = this.byId.get(dependencyId);
+        return dependency !== undefined && this.doneStatuses.countsAsClosedFor(dependent, dependency);
+    }
+
     depsOf(id: string): readonly string[] {
         return this.byId.get(id)?.deps ?? [];
     }
@@ -132,7 +138,7 @@ export class DepGraph {
      */
     ready(): readonly Ticket[] {
         return this.activeTickets()
-            .filter((ticket) => !ticket.isEpic && this.hasEveryDepClosed(ticket))
+            .filter((ticket) => !ticket.isEpic && this.blockerIdsOf(ticket.id).length === 0)
             .sort(TicketOrder.byPriorityThenId);
     }
 
@@ -143,6 +149,8 @@ export class DepGraph {
      * An epic with NO dependencies is NOT included: it tracks nothing, so "all its work is
      * done" says nothing about it, and closing a freshly created epic the moment it is
      * mentioned would be the opposite of what the field is for.
+     *
+     * Same-leader done statuses do NOT count: the work is not finished for the whole store yet.
      */
     completedEpics(): readonly Ticket[] {
         return this.activeTickets()
@@ -155,7 +163,8 @@ export class DepGraph {
      * An unknown id is kept: a dangling reference blocks (see the module doc).
      */
     blockerIdsOf(id: string): readonly string[] {
-        return this.depsOf(id).filter((dep) => !this.isClosed(dep));
+        const ticket = this.byId.get(id);
+        return ticket === undefined ? [] : ticket.deps.filter((dep) => !this.isClosedFor(ticket, dep));
     }
 
     /** Open/in_progress tickets with at least one dependency that is not closed. */

@@ -1,11 +1,12 @@
 ---
+closed_iso: 2026-12-22T04:06:56Z
 id: tid_1139_e
 title: "Queueing: queued_behind, `ticket queue|next|queued`, and one processing order for CLI and library"
-status: in_progress
+status: closed
 deps: []
 links: []
 created_iso: 2026-12-22T03:24:03Z
-status_updated_iso: 2026-12-22T03:25:31Z
+status_updated_iso: 2026-12-22T04:06:56Z
 type: feature
 priority: 1
 assignee: CC_WITH-nickolaykondratyev

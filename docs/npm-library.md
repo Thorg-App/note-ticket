@@ -43,7 +43,9 @@ Installing the package also puts the `ticket` CLI on your bin path. Its usage is
 | **`TicketNotFoundError` / `AmbiguousTicketIdError`** | Id resolution failures. |
 | **`CorruptTicketFileError` / `FileSystemError`** | A `.md` file that is not a ticket / an OS-level failure. |
 | **`DepGraph`** | Dependency graph over a set of tickets: ready, blocked, completed epics, cycles, tree. |
-| **`DoneStatuses`** | Which statuses count as closed: `closed` plus the store config's `done_statuses`. `DepGraph.build` and `EpicAutoClose.closedEpics` take one. |
+| **`TicketQueue`** | The processing order: running tickets, queued tickets, and tickets that wait only on those. |
+| **`QueueUpdate`** | The rules for putting a ticket in the queue, and for a new dependency on a queued one. |
+| **`DoneStatuses`** | Which statuses count as closed: `closed` plus the store config's `done_statuses` (and, for one dependent, `done_statuses_for_same_leader`). `DepGraph.build`, `TicketQueue.build` and `EpicAutoClose.closedEpics` take one. |
 | **`TicketStoreRules`** | The store root's config rules (`TicketStoreRules.forStoreRoot(root)`): declared fields, `doneStatuses`, `plainCloseRefusedForTags`, ... |
 | **`TicketRelation`** | The add/remove rules for the `deps` and `links` id arrays. |
 
@@ -93,7 +95,7 @@ const manager = FileTicketManager.forDirectory(tmpDir, {
 | `list()` | `readonly Ticket[]` | Every ticket, byte-wise path order — the order `ticket ls` / `query` use. |
 | `get(id)` | `Ticket` | Partial ids allowed; see **Id resolution**. |
 | `create(input)` | `Ticket` | Writes a new file at the TOP level of the tickets dir. |
-| `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed: `closed` or one of the store config's `done_statuses`). Throws `PlainCloseRefusedError` for `closed` on a ticket with a refused tag. |
+| `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed: `closed` or one of the store config's `done_statuses`). Throws `PlainCloseRefusedError` for `closed` on a ticket with a refused tag. `queued`: throws `UnclosedDepsError` while a dep is not closed; a ticket that is already queued is returned unchanged and not written (its stamp is its place in the queue). |
 | `autoCloseEpics()` | `readonly Ticket[]` | Closes every epic whose deps are all closed; see **Epics**. |
 | `addNote(id, note)` | `void` | APPENDS a timestamped note under `## Notes`; touches nothing else. |
 | `save(ticket)` | `void` | Persists a ticket you edited through the `with…` accessors. |
@@ -136,6 +138,7 @@ writes its flags: nothing is validated or normalized.
 | `type` | `"task"` | Not validated — `bug`/`feature`/`task`/`epic`/`chore` by convention. |
 | `priority` | `"2"` | A STRING, 0 highest … 4 lowest. Not validated. |
 | `assignee` | `git config user.name` | `""` omits the line entirely. |
+| `leader` | `""` | Who leads the ticket. `""` omits the line. |
 | `externalRef` | `""` | Written as the hyphenated `external-ref:` key. |
 | `parent` | `""` | May be a PARTIAL id; the full id is stored. Resolved BEFORE anything is written, so an unresolvable parent creates no file. |
 | `tags` | `""` | Comma-separated, exactly as typed: `"a,b"` → `tags: [a, b]`. Always written — `""` yields `tags: []`. |
@@ -164,7 +167,7 @@ manager.setStatus(id, TICKET_STATUS_CLOSED);   // or the literal "closed"
 branded `CustomTicketStatus`, so a typo is a type error. A custom status name (`p2`, `backlog`) is
 built with `CustomTicketStatusParser.of("p2")`, which throws `InvalidTicketStatusError` unless the
 text is letters, digits, `_` and `-`, starting with a letter or digit, and `TicketStatusLookalikeError`
-when it is within 1 edit of a built-in status, ignoring case (`queud`). A custom status is never
+when it is within 1 edit of a built-in status, ignoring case (`queud`). `queued` means ready to start, waiting only for a free slot. A custom status is never
 `ready`/`blocked`, and — like `punted` — still blocks tickets that depend on it. It deliberately does NOT describe what is on disk: frontmatter is hand-editable, so
 `Ticket.status` is plain `string` (it may hold the legacy `done`, or a typo). `VALID_TICKET_STATUSES`
 is the runtime list, for validating text you got from a user.
@@ -209,9 +212,11 @@ Immutable. Every `with…` method returns a NEW `Ticket` and changes nothing on 
 | `status` | `string` | Raw text; NOT narrowed to `TicketStatus` — see above. |
 | `isClosed` / `isFinished` | `boolean` | `closed` / `closed`-or-legacy-`done`. Dependencies block until `isClosed`. |
 | `deps` / `links` / `tags` | `readonly string[]` | File order. `deps` is NOT deduplicated — a hand-edited file may repeat an id. |
+| `queuedBehind` | `readonly string[]` | Ids this ticket comes after in the queue; see **`TicketQueue`**. |
+| `statusUpdatedIso` | `string` | When the status was last set; `""` when absent. |
 | `priority` | `string` | Defaults to `"2"` when the field is absent. |
 | `type` / `isEpic` | `string` / `boolean` | Raw text (`""` when absent); `isEpic` is `type === "epic"`. |
-| `assignee` / `parent` | `string` | `""` when absent. |
+| `assignee` / `leader` / `parent` | `string` | `""` when absent. |
 | `body` | `string` | Markdown after the closing `---`. |
 | `frontmatter` | `Frontmatter` | The whole block, for fields with no named accessor. |
 | `toJsonRecord()` / `toJsonText()` | record / string | Exactly what `ticket query` emits per ticket (fields in file order, then `full_path`). |
@@ -262,7 +267,9 @@ both sides; if you use `TicketRelation.LINK` directly, so must you.
 Build one over any set of tickets and ask graph questions. Ids that no ticket carries are
 treated as **not closed**, so a dangling dependency keeps blocking. "Closed" means a status
 the `DoneStatuses` you pass counts as closed: `closed`, plus the store config's
-`done_statuses`. Pass `DoneStatuses.NONE` for `closed` alone.
+`done_statuses`. Pass `DoneStatuses.DEFAULT` for a store without a config, `DoneStatuses.NONE` for `closed` alone. A status in the config's
+`done_statuses_for_same_leader` counts as closed for `ready`, `blocked` and `blockerIdsOf` only when
+both tickets have the same non-empty `leader`; `isClosed` and `completedEpics` ignore it.
 
 ```typescript
 import { DepGraph, TicketStoreRules } from "note-ticket";
@@ -285,6 +292,41 @@ not text: render one line as `prefix + connector + <whatever you want to show>`.
 `full: false` each ticket appears once, at its deepest position; `full: true` draws every path.
 `tree` returns an empty list for an unknown root.
 
+## `TicketQueue`
+
+The order in which work is processed (rules: [cli.md](cli.md#queue)). Pure and read-only; pass the
+whole store, because deps and `queued_behind` are looked up in it.
+
+```typescript
+import { TicketQueue } from "note-ticket";
+
+const queue = TicketQueue.build(manager.list(), doneStatuses);
+queue.startable();   // readonly Ticket[]      what `ticket next` prints
+queue.entries;       // readonly QueueEntry[]  processing order; index + 1 = position
+```
+
+`entries` holds every `in_progress` ticket, every `queued` ticket, and every other ticket whose
+unclosed deps are all in `entries` (at least one; never an epic, a `punted` or a finished ticket).
+
+| `QueueEntry` field | Value |
+|---|---|
+| `ticket` | The `Ticket` you passed in. |
+| `state` | `"in_progress"`, `"queued"`, or `"waiting_on_deps"` (also a `queued` ticket with an unclosed dep). |
+| `unclosedDepIds` | Deps that are not closed, unknown ids included. `[]` unless `waiting_on_deps`. |
+| `queuedAheadIds` | The nearest queued tickets ahead. Always earlier in `entries`. |
+
+`QueueUpdate` holds the write rules. Both functions are pure; `tickets` is the whole store:
+
+```typescript
+// undefined = already queued as asked. behindIds: FULL ids, [] = by priority and queue time.
+// Throws UnclosedDepsError / QueueCycleError.
+const queued = QueueUpdate.queued(ticket, tickets, behindIds, nowIso, doneStatuses);
+
+// `withDep` already has the new dep. A queued ticket with an unclosed dep becomes `open`;
+// leftQueueForDepIds names the deps that did it ([] = status unchanged).
+const { ticket: toSave, leftQueueForDepIds } = QueueUpdate.dependencyAdded(withDep, tickets, nowIso, doneStatuses);
+```
+
 ## Errors
 
 | Error | Thrown when | Carries |
@@ -295,6 +337,8 @@ not text: render one line as `prefix + connector + <whatever you want to show>`.
 | `MissingFrontmatterBlockError` | A `.md` file has no readable frontmatter block (CRLF files land here, and the message says so). | `path` |
 | `FileSystemError` | The OS refused a read/write/list (EACCES, EROFS, ENOSPC, …). | `path`, `code` |
 | `PlainCloseRefusedError` | `setStatus(id, "closed")` on a ticket carrying a tag the store config lists in `plain_close_refused_for_tags`. Nothing is written. | `ticketId`, `tag`, `allowedStatuses` (the config's `done_statuses`) |
+| `UnclosedDepsError` | `setStatus(id, "queued")` or `QueueUpdate.queued` on a ticket with a dep that is not closed. Nothing is written. | `ticketId`, `unclosedDeps` (`{ id, status }`, `status` undefined for an unknown id) |
+| `QueueCycleError` | `QueueUpdate.queued` would put a ticket behind itself. | `ticketId`, `pathIds` |
 | `TicketConfigError` | A shared-store config is not a JSON object or holds a non-boolean flag (`forRepository`, `TicketsDirectory.resolve`). | `configPath` |
 
 `MissingTicketIdError` and `MissingFrontmatterBlockError` share the abstract base

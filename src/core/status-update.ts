@@ -5,7 +5,13 @@
  */
 
 import type { DoneStatuses } from "./done-statuses.js";
-import { type Ticket, TicketField, type TicketStatus } from "./ticket.js";
+import {
+    type Ticket,
+    TICKET_STATUS_IN_PROGRESS,
+    TICKET_STATUS_QUEUED,
+    TicketField,
+    type TicketStatus,
+} from "./ticket.js";
 
 export class StatusUpdate {
     /**
@@ -19,6 +25,11 @@ export class StatusUpdate {
      * ticket already has: the stamp records when the status was last SET, the same way closing
      * a closed ticket refreshes `closed_iso` (bash behaved identically).
      *
+     * `queued_behind` is dropped when the ticket's turn is over (started, or finished) and when it
+     * joins the queue anew. Any other status keeps it: the ticket stepped out of the queue, and
+     * the tickets behind it stay behind what it was behind (`TicketQueue` walks through it).
+     * To queue a ticket use `QueueUpdate.queued`, which holds the rules of the queue.
+     *
      * A field the file does not have yet is inserted as the FIRST frontmatter entry
      * (`Frontmatter.withField`), which is where bash's `sed` insert lands it.
      */
@@ -26,8 +37,19 @@ export class StatusUpdate {
         const updated = ticket
             .withField(TicketField.STATUS, status)
             .withField(TicketField.STATUS_UPDATED_ISO, now);
-        return doneStatuses.countsAsClosed(status)
+        const stamped = doneStatuses.countsAsClosed(status)
             ? updated.withField(TicketField.CLOSED_ISO, now)
             : updated.withoutField(TicketField.CLOSED_ISO);
+        return StatusUpdate.endsQueuePlace(status, doneStatuses)
+            ? stamped.withoutField(TicketField.QUEUED_BEHIND)
+            : stamped;
+    }
+
+    private static endsQueuePlace(status: TicketStatus, doneStatuses: DoneStatuses): boolean {
+        return (
+            status === TICKET_STATUS_QUEUED ||
+            status === TICKET_STATUS_IN_PROGRESS ||
+            doneStatuses.meansWorkIsOver(status)
+        );
     }
 }

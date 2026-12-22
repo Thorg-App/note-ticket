@@ -12,6 +12,9 @@ import { LINE_SEPARATOR } from "./text.js";
 
 const FRONTMATTER_MARKER = "---";
 
+/** `  - x`: one item of a YAML block list. */
+const BLOCK_LIST_ITEM = /^\s*-(\s|$)/;
+
 /** A `key: value` frontmatter line. `rawValue` is the on-disk text, untouched. */
 export interface FrontmatterEntry {
     readonly key: string;
@@ -151,13 +154,22 @@ export class Frontmatter {
         return new Frontmatter(lines);
     }
 
-    /** Drop a field. Idempotent — absent keys are a no-op. */
+    /**
+     * Drop a field, with its items when it is a YAML block list (Obsidian rewrites lists so):
+     * items left behind would become part of the field above. Idempotent — absent keys are a no-op.
+     */
     withoutField(key: string): Frontmatter {
         const index = this.indexOfKey(key);
         if (index < 0) {
             return this;
         }
-        return new Frontmatter(this.lines.filter((_line, i) => i !== index));
+        let end = index + 1;
+        if (this.get(key) === "") {
+            while (end < this.lines.length && BLOCK_LIST_ITEM.test(this.lines[end] as string)) {
+                end++;
+            }
+        }
+        return new Frontmatter([...this.lines.slice(0, index), ...this.lines.slice(end)]);
     }
 
     /** Field values keyed and ordered as on disk — the payload `query` serializes. */

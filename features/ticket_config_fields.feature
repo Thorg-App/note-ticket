@@ -11,7 +11,7 @@ Feature: Store rules from ticket_config.json
   Scenario: A declared field is written by its create flag
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}, {"name": "mechanic"}]}
+      {"fields": [{"name": "walk"}, {"name": "mechanic"}]}
       """
     When I run "ticket create 'Fields ticket' --mechanic m-7"
     Then the command should succeed
@@ -20,34 +20,34 @@ Feature: Store rules from ticket_config.json
   Scenario: Declared fields are written in config order, right before tags
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}, {"name": "mechanic"}]}
+      {"fields": [{"name": "walk"}, {"name": "mechanic"}]}
       """
-    When I run "ticket create 'Order ticket' --mechanic m-7 --leader bob"
+    When I run "ticket create 'Order ticket' --mechanic m-7 --walk w-1"
     Then the command should succeed
-    And the created ticket frontmatter keys should end with "leader, mechanic, tags"
+    And the created ticket frontmatter keys should end with "walk, mechanic, tags"
 
   Scenario: A declared field given an empty value writes no line
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}]}
+      {"fields": [{"name": "walk"}]}
       """
-    When I run "ticket create 'Empty leader' --leader ''"
+    When I run "ticket create 'Empty walk' --walk ''"
     Then the command should succeed
-    And the created ticket should not have field "leader"
+    And the created ticket should not have field "walk"
 
   Scenario: Without a config an undeclared field flag stays an unknown option
-    When I run "ticket create 'No config' --leader bob"
+    When I run "ticket create 'No config' --mechanic bob"
     Then the command should fail
-    And stderr should contain "Unknown option: --leader"
+    And stderr should contain "Unknown option: --mechanic"
 
   Scenario: A config without fields keeps an undeclared field flag unknown
     Given a ticket config in "." with content
       """
       {"tags_required": false}
       """
-    When I run "ticket create 'No fields' --leader bob"
+    When I run "ticket create 'No fields' --mechanic bob"
     Then the command should fail
-    And stderr should contain "Unknown option: --leader"
+    And stderr should contain "Unknown option: --mechanic"
 
   Scenario: A required declared field missing on create is refused
     Given a ticket config in "." with content
@@ -127,24 +127,24 @@ Feature: Store rules from ticket_config.json
   Scenario: set writes a declared field
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}]}
+      {"fields": [{"name": "walk"}]}
       """
     And a ticket exists with ID "set-001" and title "Set me"
-    When I run "ticket set set-001 leader bob"
+    When I run "ticket set set-001 walk bob"
     Then the command should succeed
-    And the output should be "Updated set-001 leader -> bob"
-    And ticket "set-001" should have field "leader" with value "bob"
+    And the output should be "Updated set-001 walk -> bob"
+    And ticket "set-001" should have field "walk" with value "bob"
 
   Scenario: set without a value removes a declared field
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}]}
+      {"fields": [{"name": "walk"}]}
       """
     And a ticket exists with ID "set-001" and title "Set me"
-    When I run "ticket set set-001 leader bob"
-    And I run "ticket set set-001 leader"
+    When I run "ticket set set-001 walk bob"
+    And I run "ticket set set-001 walk"
     Then the command should succeed
-    And ticket "set-001" should not have field "leader"
+    And ticket "set-001" should not have field "walk"
 
   Scenario: set writes the assignee without any declaration
     Given a ticket exists with ID "set-001" and title "Set me"
@@ -154,49 +154,197 @@ Feature: Store rules from ticket_config.json
   Scenario: set refuses a field that is not declared
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}]}
+      {"fields": [{"name": "mechanic"}]}
       """
     And a ticket exists with ID "set-001" and title "Set me"
     When I run "ticket set set-001 status closed"
     Then the command should fail
-    And stderr should contain "field 'status' cannot be set. Settable fields: assignee, leader"
+    And stderr should contain "field 'status' cannot be set. Settable fields: assignee, priority, leader, mechanic"
 
   # --- listing filters ---
 
   Scenario: ls filters by a declared field with an inline value
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}]}
+      {"fields": [{"name": "walk"}]}
       """
     And a ticket exists with ID "led-001" and title "Bob leads"
     And a ticket exists with ID "led-002" and title "Ann leads"
-    When I run "ticket set led-001 leader bob"
-    And I run "ticket set led-002 leader ann"
-    And I run "ticket ls --leader=bob"
+    When I run "ticket set led-001 walk bob"
+    And I run "ticket set led-002 walk ann"
+    And I run "ticket ls --walk=bob"
     Then the output should not contain "led-002"
 
   Scenario: ls filters by a declared field with a separate value
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}]}
+      {"fields": [{"name": "walk"}]}
       """
     And a ticket exists with ID "led-001" and title "Bob leads"
     And a ticket exists with ID "led-002" and title "Ann leads"
-    When I run "ticket set led-001 leader bob"
-    And I run "ticket set led-002 leader ann"
-    And I run "ticket ls --leader bob"
+    When I run "ticket set led-001 walk bob"
+    And I run "ticket set led-002 walk ann"
+    And I run "ticket ls --walk bob"
     Then the output should contain "led-001"
 
   Scenario: ready filters by a declared field
     Given a ticket config in "." with content
       """
-      {"fields": [{"name": "leader"}]}
+      {"fields": [{"name": "walk"}]}
       """
     And a ticket exists with ID "led-001" and title "Bob leads"
     And a ticket exists with ID "led-002" and title "Nobody leads"
-    When I run "ticket set led-001 leader bob"
-    And I run "ticket ready --leader=bob"
+    When I run "ticket set led-001 walk bob"
+    And I run "ticket ready --walk=bob"
     Then the output line count should be 1
+
+  # --- leader: built in, no declaration needed ---
+
+  Scenario: create writes the leader right before tags
+    When I run "ticket create 'Led' --leader ann --tags ops"
+    Then the command should succeed
+    And the created ticket should have field "leader" with value "ann"
+    And the created ticket frontmatter keys should end with "leader, tags"
+
+  Scenario: create without a leader writes no leader line
+    When I run "ticket create 'Nobody leads'"
+    Then the created ticket should not have field "leader"
+
+  Scenario: The leader comes before the declared fields
+    Given a ticket config in "." with content
+      """
+      {"fields": [{"name": "walk"}]}
+      """
+    When I run "ticket create 'Led' --walk w-1 --leader ann"
+    Then the created ticket frontmatter keys should end with "leader, walk, tags"
+
+  Scenario: set writes the leader
+    Given a ticket exists with ID "led-001" and title "Lead me"
+    When I run "ticket set led-001 leader ann"
+    Then the output should be "Updated led-001 leader -> ann"
+    And ticket "led-001" should have field "leader" with value "ann"
+
+  Scenario: set without a value removes the leader
+    Given a ticket exists with ID "led-001" and title "Lead me"
+    And ticket "led-001" has frontmatter line "leader: ann"
+    When I run "ticket set led-001 leader"
+    Then ticket "led-001" should not have field "leader"
+
+  Scenario Outline: Every list command filters by the leader
+    Given a ticket exists with ID "led-001" and title "Ann leads"
+    And a ticket exists with ID "led-002" and title "Bob leads"
+    And a ticket exists with ID "led-003" and title "Not closed"
+    And ticket "led-001" has frontmatter line "leader: ann"
+    And ticket "led-002" has frontmatter line "leader: bob"
+    And ticket "led-001" has status "<status>"
+    And ticket "led-002" has status "<status>"
+    And ticket "led-001" depends on "<dep>"
+    And ticket "led-002" depends on "<dep>"
+    When I run "ticket <command> <flag>"
+    Then the output should contain "led-001"
+    And the output should not contain "led-002"
+
+    Examples:
+      | command | status | dep     | flag         |
+      | ls      | open   | led-003 | --leader=ann |
+      | ls      | open   | led-003 | --leader ann |
+      | blocked | open   | led-003 | --leader=ann |
+      | queued  | queued | led-003 | --leader=ann |
+      | closed  | closed | led-003 | --leader=ann |
+
+  Scenario Outline: ready and next filter by the leader
+    Given a ticket exists with ID "led-001" and title "Ann leads"
+    And a ticket exists with ID "led-002" and title "Bob leads"
+    And ticket "led-001" has frontmatter line "leader: ann"
+    And ticket "led-002" has frontmatter line "leader: bob"
+    And ticket "led-001" has status "<status>"
+    And ticket "led-002" has status "<status>"
+    When I run "ticket <command> --leader=ann"
+    Then the output should contain "led-001"
+    And the output should not contain "led-002"
+
+    Examples:
+      | command | status |
+      | ready   | open   |
+      | next    | queued |
+
+  # --- leader: a config from before it was built in still declares it (the live honk config) ---
+
+  Scenario: The honk config writes one leader line, where it was before
+    Given a ticket config in "." with content
+      """
+      {
+        "use_this_repo_tickets_for_all_subdirectories": true,
+        "fields": [
+          {"name": "leader"},
+          {"name": "mechanic"},
+          {"name": "workhorse"},
+          {"name": "walk"},
+          {"name": "advisor"},
+          {"name": "merged_commits"}
+        ],
+        "default_assignee_from_git": false,
+        "tags_required": true,
+        "commit_ticket_changes": true,
+        "done_statuses": ["closed__merged-master", "closed__dropped"],
+        "plain_close_refused_for_tags": ["agent-task"],
+        "plain_close_hint": "closed__merged-leader-master: merged onto a <focus>-master only (usually set by honk.agent.merge_branch.land). closed__merged-master: its commits are in master (prefer honk.agent.task.close_merged_master <id>, which checks it). closed__dropped: ended without a merge."
+      }
+      """
+    When I run "ticket create 'Honk' --tags t --merged_commits c --mechanic m --leader ann"
+    Then the created ticket frontmatter keys should end with "created_from_dir, leader, mechanic, merged_commits, tags"
+
+  Scenario: The honk config lists leader once as settable
+    Given a ticket config in "." with content
+      """
+      {
+        "use_this_repo_tickets_for_all_subdirectories": true,
+        "fields": [
+          {"name": "leader"},
+          {"name": "mechanic"},
+          {"name": "workhorse"},
+          {"name": "walk"},
+          {"name": "advisor"},
+          {"name": "merged_commits"}
+        ],
+        "default_assignee_from_git": false,
+        "tags_required": true,
+        "commit_ticket_changes": true,
+        "done_statuses": ["closed__merged-master", "closed__dropped"],
+        "plain_close_refused_for_tags": ["agent-task"],
+        "plain_close_hint": "closed__merged-leader-master: merged onto a <focus>-master only (usually set by honk.agent.merge_branch.land). closed__merged-master: its commits are in master (prefer honk.agent.task.close_merged_master <id>, which checks it). closed__dropped: ended without a merge."
+      }
+      """
+    And a ticket exists with ID "set-001" and title "Set me"
+    When I run "ticket set set-001 status closed"
+    Then stderr should contain "Settable fields: assignee, priority, leader, mechanic, workhorse, walk, advisor, merged_commits"
+
+  Scenario: A declared leader that is required is still required
+    Given a ticket config in "." with content
+      """
+      {"fields": [{"name": "leader", "required": true}]}
+      """
+    When I run "ticket create 'Nobody leads'"
+    Then the command should fail
+    And stderr should contain "this ticket store requires leader: pass --leader <value>"
+
+  Scenario: A declared required leader that is given is accepted
+    Given a ticket config in "." with content
+      """
+      {"fields": [{"name": "leader", "required": true}]}
+      """
+    When I run "ticket create 'Led' --leader ann"
+    Then the created ticket should have field "leader" with value "ann"
+
+  Scenario Outline: Both helps name the leader
+    When I run "ticket <help>"
+    Then the output should contain "--leader"
+    And the output should contain "Optional keys: assignee, leader,"
+
+    Examples:
+      | help            |
+      | help            |
+      | --help-full-cli |
 
   # --- broken declarations ---
 

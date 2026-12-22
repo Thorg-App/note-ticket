@@ -55,14 +55,22 @@ Usage: ${cmd} <command> [args]
     -p, --priority N        0-4, 0=highest [default: 2]
     --tags a,b              Comma-separated tags
     --parent <id>           Parent ticket
+    --leader NAME           Who leads the ticket. set <id> leader [NAME] changes it (no NAME removes it)
   show <id>                 Print the file, then its Blockers/Blocking/Children/Linked
   start|close|reopen <id>   Set status to in_progress | closed | open
   status <id> <status>      Set status: open|in_progress|closed|punted|queued, or a custom name (p2).
-                            queued: waits for an agent, a slot or its deps; in_progress: worked on now
+                            queued: see queue; in_progress: worked on now
   dep <id> <dep-id>         <id> depends on <dep-id>. undep <id> <dep-id> removes it
+  queue <id> [--behind <id>...]
+                            Set status to queued: ready to start, waits only for a free slot (agent, machine).
+                            Refused while a dep is not closed. --behind: its turn comes once those tickets
+                            have STARTED (dep: once they are CLOSED). Without it: by priority, longest queued first
+  next                      Queued tickets that may start now, best first. A slot is free: start the first
+  queued                    All queued tickets in processing order; \` <- [ids]\`: what each still waits for
   link <id> <id> [id...]    Link tickets both ways. unlink <id> <id> removes it
   add-note <id> [text]      Append a timestamped note (text, or stdin when absent)
-  ls [--status=X] [-T tag]  List: <id> [<status>] - <title>[ <- [<dep ids>]]
+  ls [--status=X] [-T tag] [--leader=X]
+                            List: <id> [<status>] - <title>[ <- [<dep ids>]]
   ready                     Open/in_progress non-epic tickets whose deps are all closed
   query [jq-filter]         Print tickets as JSONL, filtered by jq when a filter is given
 `;
@@ -97,9 +105,10 @@ Body: markdown. add-note appends under '## Notes': a '**<UTC time>**' line, then
 id: opaque unique string that create makes (tid_<number>_e; older or offline: tid_/nid_<random>_e).
 MUST NOT change; never invent one. As an <id> argument, digits alone name tid_<digits>_e exactly
 (7 and 007 are tid_7_e; never a substring match).
-deps: ids this ticket waits on; each blocks it until closed. links: related ids; a link
-MUST be listed in both files. Status commands also set status_updated_iso (closed_iso on close).
-Optional keys: assignee, parent (an id), external-ref, created_from_dir, closed_iso, profile.
+deps: ids this ticket waits on; each blocks it until closed.
+queued_behind: ids this queued ticket comes after; each holds it only while itself queued.
+links: related ids; a link MUST be listed in both files. Status commands also set status_updated_iso (closed_iso on close).
+Optional keys: assignee, leader, parent (an id), external-ref, created_from_dir, closed_iso, profile.
 Keep one 'key: value' per line, arrays as [a, b]. The filename is cosmetic: rename it (keep .md),
 or move it into any non-hidden subfolder.
 `;
@@ -122,6 +131,7 @@ or move it into any non-hidden subfolder.
     -t, --type             Type (bug|feature|task|epic|chore) [default: task]
     -p, --priority         Priority 0-4, 0=highest [default: 2]
     -a, --assignee         Assignee
+    --leader               Who leads the ticket
     --external-ref         External reference (e.g., gh-123, JIRA-456)
     --parent               Parent ticket ID
     --tags                 Comma-separated tags (e.g., --tags ui,backend,urgent)
@@ -131,14 +141,18 @@ or move it into any non-hidden subfolder.
   reopen <id>              Set status to open
   status <id> <status>     Update status (open|in_progress|closed|punted|queued), or a custom
                            name like p2 that ready/blocked never pick up. A custom name the
-                           store's ticket_config.json lists in "done_statuses" counts as closed.
-                           queued: handed off, waits for an agent, a slot or its deps (no one
-                           works on it yet; in_progress: someone does). ready/blocked never pick it up.
+                           store's ticket_config.json lists in "done_statuses" counts as closed;
+                           one in "done_statuses_for_same_leader" (default:
+                           closed__merged-leader-master) counts as closed only for tickets
+                           with the same leader.
+                           queued: waits only for a free slot (see queue). ready/blocked never pick it up.
                            A custom name within 1 edit of a built-in (queud) is refused
   profile <id> <profile>   Set processing profile (standard|higher)
-  set <id> <field> [value] Set assignee or a field the store's ticket_config.json declares
-                           ("fields"); no value removes it. Declared fields also take
-                           create --<field> <value> and ls|ready|blocked|closed --<field>=X
+  set <id> <field> [value] Set assignee, leader or a field the store's ticket_config.json
+                           declares ("fields"); no value removes it. Declared fields also take
+                           create --<field> <value>. leader and declared fields filter
+                           ls|ready|blocked|closed|next|queued with --<field>=X
+  set <id> priority <0-4>  Set priority, 0=highest; raises a queued ticket
   auto-close-epics         Close every epic whose dependencies are all closed
   promote --from <status> --to <status> --commits-field <field> --into <ref>
                            Set --to on every --from ticket whose <field> entries
@@ -150,6 +164,13 @@ or move it into any non-hidden subfolder.
   dep tree [--full] <id>   Show dependency tree (--full disables dedup)
   dep cycle                Find dependency cycles in open tickets
   undep <id> <dep-id>      Remove dependency
+  queue <id> [--behind <id> [id...]]  Set status to queued: ready to start, waits only for a free slot. Refused
+                           while a dep is not closed; \`dep\` on a queued ticket sets it back to open.
+                           --behind replaces queued_behind: <id> may start once those tickets have started
+                           (or left the queue; a ticket they were behind then holds it). Not a dependency
+  next [-a X] [-T X]       List queued tickets that may start now: deps closed, nothing queued ahead. By
+                           priority, then longest queued. The CLI does not know how many slots are free
+  queued [-a X] [-T X]     List all queued tickets in processing order, <- [what each still waits for]
   link <id> <id> [id...]   Link tickets together (symmetric)
   unlink <id> <target-id>  Remove link between tickets
   ls|list [--status=X] [-a X] [-T X]   List tickets

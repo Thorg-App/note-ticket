@@ -157,6 +157,68 @@ describe("TicketStoreRules done_statuses", () => {
     });
 });
 
+describe("TicketStoreRules done_statuses_for_same_leader", () => {
+    const KEY = "done_statuses_for_same_leader";
+
+    const BUILT_IN_DEFAULT = "closed__merged-leader-master";
+
+    it("GIVEN no config THEN the default is the merged-for-the-leader status", () => {
+        assert.deepEqual(TicketStoreRules.NONE.doneStatuses.forSameLeader, [BUILT_IN_DEFAULT]);
+    });
+
+    it("GIVEN a config without the key THEN the default stays", () => {
+        assert.deepEqual(rulesOf({ done_statuses: ["closed__merged"] }).doneStatuses.forSameLeader, [BUILT_IN_DEFAULT]);
+    });
+
+    it("GIVEN a config without the key THEN the rules do not change the defaults", () => {
+        assert.equal(rulesOf({}).changesDefaults, false);
+    });
+
+    it("GIVEN the default status in done_statuses THEN it is done for every ticket, not an error", () => {
+        assert.deepEqual(rulesOf({ done_statuses: [BUILT_IN_DEFAULT] }).doneStatuses.forSameLeader, []);
+    });
+
+    it("GIVEN an empty list THEN it turns the default off", () => {
+        assert.deepEqual(rulesOf({ [KEY]: [] }).doneStatuses.forSameLeader, []);
+    });
+
+    it("GIVEN an empty list THEN the rules change the defaults", () => {
+        assert.equal(rulesOf({ [KEY]: [] }).changesDefaults, true);
+    });
+
+    it("GIVEN a status THEN it replaces the default", () => {
+        assert.deepEqual(rulesOf({ [KEY]: ["closed__leader"] }).doneStatuses.forSameLeader, ["closed__leader"]);
+    });
+
+    it("GIVEN such a status THEN it does not count as closed for the whole store", () => {
+        assert.equal(rulesOf({ [KEY]: ["closed__leader"] }).doneStatuses.countsAsClosed("closed__leader"), false);
+    });
+
+    it("GIVEN such a status THEN the rules change the defaults", () => {
+        assert.equal(rulesOf({ [KEY]: ["closed__leader"] }).changesDefaults, true);
+    });
+
+    const BAD: ReadonlyArray<readonly [string, Record<string, unknown>, RegExp]> = [
+        ["an object", { [KEY]: { closed__leader: "leader" } }, /"done_statuses_for_same_leader" that is not a list of strings/],
+        ["a built-in status", { [KEY]: ["closed"] }, /built-in status "closed" in "done_statuses_for_same_leader"/],
+        ["a status breaking the custom-status rule", { [KEY]: ["closed leader"] }, /a custom status may contain only letters/],
+        [
+            "a status that is in done_statuses too",
+            { done_statuses: ["closed__leader"], [KEY]: ["closed__leader"] },
+            /in both "done_statuses" and "done_statuses_for_same_leader"/,
+        ],
+    ];
+    for (const [name, config, message] of BAD) {
+        it(`GIVEN ${name} THEN fails`, () => {
+            assert.match(configErrorOf(config).message, message);
+        });
+    }
+
+    it("GIVEN a declared field named queued_behind THEN fails as a built-in key", () => {
+        assert.match(configErrorOf({ fields: [{ name: "queued_behind" }] }).message, /built-in ticket key/);
+    });
+});
+
 describe("TicketStoreRules plain_close_refused_for_tags", () => {
     const rules = rulesOf({ plain_close_refused_for_tags: ["agent-task"] });
 
@@ -207,20 +269,20 @@ describe("TicketStoreRules.missingOnCreate", () => {
 
 describe("CreateOptionsParser with declared fields", () => {
     it("GIVEN flags out of config order THEN values come back in config order", () => {
-        const options = CreateOptionsParser.parse(["--walk", "w", "--leader", "l"], ["leader", "walk"]);
-        assert.deepEqual([...options.declaredFieldValues], [["leader", "l"], ["walk", "w"]]);
+        const options = CreateOptionsParser.parse(["--walk", "w", "--mechanic", "m"], ["mechanic", "walk"]);
+        assert.deepEqual([...options.declaredFieldValues], [["mechanic", "m"], ["walk", "w"]]);
     });
 
     it("GIVEN no declaration THEN a field flag is an unknown option", () => {
-        assert.throws(() => CreateOptionsParser.parse(["--leader", "l"]), UsageError);
+        assert.throws(() => CreateOptionsParser.parse(["--walk", "w"]), UsageError);
     });
 
     it("GIVEN a declared flag at the end THEN it requires a value", () => {
-        assert.throws(() => CreateOptionsParser.parse(["--leader"], ["leader"]), CliError);
+        assert.throws(() => CreateOptionsParser.parse(["--walk"], ["walk"]), CliError);
     });
 
     it("GIVEN a value with a line break THEN it is refused", () => {
-        assert.throws(() => CreateOptionsParser.parse(["--leader", "a\nstatus: closed"], ["leader"]), /must be one line/);
+        assert.throws(() => CreateOptionsParser.parse(["--walk", "a\nstatus: closed"], ["walk"]), /must be one line/);
     });
 });
 
@@ -251,11 +313,35 @@ describe("ListOptions with declared fields", () => {
     });
 
     it("GIVEN no declaration THEN --<field>=X is skipped as before", () => {
-        assert.equal(ListOptions.parse(["--leader=bob"]).filter.matches(ticketWith([])), true);
+        assert.equal(ListOptions.parse(["--walk=7"]).filter.matches(ticketWith([])), true);
     });
 
     it("GIVEN a field name that prefixes another THEN each flag selects its own field", () => {
         const filter = ListOptions.parse(["--walk_id=7"], ["walk", "walk_id"]).filter;
         assert.equal(filter.matches(ticketWith(["walk_id: 7"])), true);
     });
+});
+
+describe("The built-in leader field", () => {
+    /** `[]`: not declared. `["leader"]`: a config from before the field was built in. */
+    for (const declared of [[], ["leader"]]) {
+        describe(`GIVEN declared fields [${declared.join()}]`, () => {
+            it("THEN create reads --leader as the leader", () => {
+                assert.equal(CreateOptionsParser.parse(["--leader", "l"], declared).leader, "l");
+            });
+
+            it("THEN create does not read it as a declared value too", () => {
+                assert.equal(CreateOptionsParser.parse(["--leader", "l"], declared).declaredFieldValues.size, 0);
+            });
+
+            it("THEN create refuses a leader with a line break", () => {
+                assert.throws(() => CreateOptionsParser.parse(["--leader", "a\nstatus: closed"], declared), /must be one line/);
+            });
+
+            it("THEN a list filters by it", () => {
+                const filter = ListOptions.parse(["--leader=bob"], declared).filter;
+                assert.deepEqual([filter.matches(ticketWith(["leader: bob"])), filter.matches(ticketWith([]))], [true, false]);
+            });
+        });
+    }
 });

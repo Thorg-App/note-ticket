@@ -5,8 +5,9 @@
  */
 
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
-import { CUSTOM_TICKET_STATUS_RULE, CustomTicketStatusParser } from "./custom-ticket-status.js";
+import { CUSTOM_TICKET_STATUS_RULE, type CustomTicketStatus, CustomTicketStatusParser } from "./custom-ticket-status.js";
 import { DoneStatuses } from "./done-statuses.js";
 import { JSON_KEY_FULL_PATH, TICKET_STATUS_CLOSED, type Ticket, TicketField, VALID_TICKET_STATUSES } from "./ticket.js";
 import { TICKET_CONFIG_RELATIVE_PATH, TicketConfig, TicketConfigError } from "./ticket-config.js";
@@ -21,6 +22,8 @@ export const TAGS_REQUIRED_KEY = "tags_required";
 export const COMMIT_TICKET_CHANGES_KEY = "commit_ticket_changes";
 /** Config key: custom statuses that count as closed (`DoneStatuses`). */
 export const DONE_STATUSES_KEY = "done_statuses";
+/** Config key: custom statuses that count as closed only for a dependent with the same leader. Replaces the default. */
+export const DONE_STATUSES_FOR_SAME_LEADER_KEY = "done_statuses_for_same_leader";
 /** Config key: tags whose tickets MUST NOT be set to plain `closed`. */
 export const PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY = "plain_close_refused_for_tags";
 
@@ -42,12 +45,15 @@ const TAG_RULE = "a non-empty tag without spaces, commas or brackets";
  * Names a declared field MUST NOT take: every frontmatter key this tool writes, the key `query`
  * appends, and the words already used as `create` flags (`--description`, ...) or list flags
  * (`--tag=`, `--limit=`), so `--<name>` never means two things.
+ *
+ * WHY not `leader`: stores declared it before it was built in, and may still do so to make it `required`.
  */
 const RESERVED_FIELD_NAMES: ReadonlySet<string> = new Set([
     TicketField.ID,
     TicketField.TITLE,
     TicketField.STATUS,
     TicketField.DEPS,
+    TicketField.QUEUED_BEHIND,
     TicketField.LINKS,
     TicketField.CREATED_ISO,
     TicketField.STATUS_UPDATED_ISO,
@@ -94,7 +100,7 @@ export interface MissingCreateValue {
  */
 export class TicketStoreRules {
     /** A store without a config, or with a config that sets none of the rule keys. */
-    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, DoneStatuses.NONE, [], "");
+    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, DoneStatuses.DEFAULT, [], "");
 
     private constructor(
         /** The config these rules came from; `undefined` for `NONE`. */
@@ -131,7 +137,7 @@ export class TicketStoreRules {
             TicketStoreRules.booleanOf(configPath, config, DEFAULT_ASSIGNEE_FROM_GIT_KEY, true),
             TicketStoreRules.booleanOf(configPath, config, TAGS_REQUIRED_KEY, false),
             TicketStoreRules.booleanOf(configPath, config, COMMIT_TICKET_CHANGES_KEY, false),
-            new DoneStatuses(TicketStoreRules.doneStatusesOf(configPath, config[DONE_STATUSES_KEY])),
+            TicketStoreRules.doneStatusesOf(configPath, config),
             TicketStoreRules.refusedTagsOf(configPath, config[PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY]),
             TicketStoreRules.hintOf(configPath, config[PLAIN_CLOSE_HINT_KEY]),
         );
@@ -149,6 +155,7 @@ export class TicketStoreRules {
             this.tagsRequired ||
             this.commitTicketChanges ||
             this.doneStatuses.custom.length > 0 ||
+            !isDeepStrictEqual(this.doneStatuses.forSameLeader, DoneStatuses.DEFAULT.forSameLeader) ||
             this.plainCloseRefusedForTags.length > 0
         );
     }
@@ -182,35 +189,64 @@ export class TicketStoreRules {
         return missing === undefined ? undefined : { what: missing.name, flagUsage: `--${missing.name} <value>` };
     }
 
+    private static doneStatusesOf(configPath: string, config: Record<string, unknown>): DoneStatuses {
+        const custom = TicketStoreRules.doneStatusListOf(configPath, config, DONE_STATUSES_KEY);
+        if (config[DONE_STATUSES_FOR_SAME_LEADER_KEY] === undefined) {
+            // WHY no "in both" error here: the store wrote the status once, and done for all wins.
+            return new DoneStatuses(
+                custom,
+                DoneStatuses.DEFAULT.forSameLeader.filter((status) => !custom.includes(status)),
+            );
+        }
+        const forSameLeader = TicketStoreRules.doneStatusListOf(configPath, config, DONE_STATUSES_FOR_SAME_LEADER_KEY);
+        const inBoth = forSameLeader.find((status) => custom.includes(status));
+        if (inBoth !== undefined) {
+            throw new TicketConfigError(
+                configPath,
+                `lists "${inBoth}" in both "${DONE_STATUSES_KEY}" and "${DONE_STATUSES_FOR_SAME_LEADER_KEY}"; keep it in one`,
+                RULES_FIX_HINT,
+            );
+        }
+        return new DoneStatuses(custom, forSameLeader);
+    }
+
+    private static doneStatusListOf(
+        configPath: string,
+        config: Record<string, unknown>,
+        key: string,
+    ): readonly CustomTicketStatus[] {
+        return TicketStoreRules.stringListOf(configPath, key, config[key]).map((status) =>
+            TicketStoreRules.doneStatusOf(configPath, key, status),
+        );
+    }
+
     /** WHY built-in names are refused: `closed` is closed already, and `open` as "done" would be a contradiction. */
-    private static doneStatusesOf(configPath: string, value: unknown): DoneStatuses["custom"] {
-        return TicketStoreRules.stringListOf(configPath, DONE_STATUSES_KEY, value).map((status) => {
-            if (VALID_TICKET_STATUSES.some((builtIn) => builtIn === status)) {
-                throw new TicketConfigError(
-                    configPath,
-                    `lists the built-in status "${status}" in "${DONE_STATUSES_KEY}", which takes custom statuses only`,
-                    RULES_FIX_HINT,
-                );
-            }
-            if (!CustomTicketStatusParser.isValid(status)) {
-                throw new TicketConfigError(
-                    configPath,
-                    `lists "${status}" in "${DONE_STATUSES_KEY}"; a custom status may contain only ${CUSTOM_TICKET_STATUS_RULE}`,
-                    RULES_FIX_HINT,
-                );
-            }
-            // WHY not TicketStatusLookalikeError's text: its "Use '<built-in>'" is refused here (above).
-            const builtIn = CustomTicketStatusParser.builtInLookalikeOf(status);
-            if (builtIn !== undefined) {
-                throw new TicketConfigError(
-                    configPath,
-                    `lists "${status}" in "${DONE_STATUSES_KEY}", which looks like the built-in status '${builtIn}'; ` +
-                        "pick a custom name that is not this close to a built-in status",
-                    RULES_FIX_HINT,
-                );
-            }
-            return CustomTicketStatusParser.of(status);
-        });
+    private static doneStatusOf(configPath: string, key: string, status: string): CustomTicketStatus {
+        if (VALID_TICKET_STATUSES.some((builtIn) => builtIn === status)) {
+            throw new TicketConfigError(
+                configPath,
+                `lists the built-in status "${status}" in "${key}", which takes custom statuses only`,
+                RULES_FIX_HINT,
+            );
+        }
+        if (!CustomTicketStatusParser.isValid(status)) {
+            throw new TicketConfigError(
+                configPath,
+                `lists "${status}" in "${key}"; a custom status may contain only ${CUSTOM_TICKET_STATUS_RULE}`,
+                RULES_FIX_HINT,
+            );
+        }
+        // WHY not TicketStatusLookalikeError's text: its "Use '<built-in>'" is refused here (above).
+        const builtIn = CustomTicketStatusParser.builtInLookalikeOf(status);
+        if (builtIn !== undefined) {
+            throw new TicketConfigError(
+                configPath,
+                `lists "${status}" in "${key}", which looks like the built-in status '${builtIn}'; ` +
+                    "pick a custom name that is not this close to a built-in status",
+                RULES_FIX_HINT,
+            );
+        }
+        return CustomTicketStatusParser.of(status);
     }
 
     private static hintOf(configPath: string, value: unknown): string {
@@ -273,7 +309,7 @@ export class TicketStoreRules {
         if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
             throw new TicketConfigError(
                 configPath,
-                `has a "${FIELDS_KEY}" entry ${JSON.stringify(entry)} that is not an object like {"${FIELD_NAME_KEY}": "leader"}`,
+                `has a "${FIELDS_KEY}" entry ${JSON.stringify(entry)} that is not an object like {"${FIELD_NAME_KEY}": "mechanic"}`,
                 RULES_FIX_HINT,
             );
         }

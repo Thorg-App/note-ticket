@@ -14,6 +14,7 @@ interface TicketSpec {
     readonly parent?: string;
     readonly title?: string;
     readonly type?: string;
+    readonly leader?: string;
 }
 
 /** Builds tickets from specs, in the given order (= enumeration order). */
@@ -35,6 +36,9 @@ function graphOf(specs: readonly TicketSpec[], doneStatuses: DoneStatuses = Done
             }
             if (spec.type !== undefined) {
                 lines.push(`type: ${spec.type}`);
+            }
+            if (spec.leader !== undefined) {
+                lines.push(`leader: ${spec.leader}`);
             }
             lines.push("---", "");
             return Ticket.parse(`/t/${spec.id}.md`, lines.join("\n"));
@@ -674,5 +678,25 @@ describe("DepGraph with configured done statuses", () => {
     it("a ticket in a done status is not an active dependent", () => {
         const graph = graphOf([{ id: "a", status: "closed__merged", deps: ["b"] }, { id: "b" }], MERGED);
         assert.deepEqual(graph.activeDependents("b"), []);
+    });
+});
+
+describe("DepGraph with a same-leader done status", () => {
+    // GIVEN a store where `closed__leader` counts as closed for tickets with the same `leader`
+    const SAME_LEADER = new DoneStatuses([], [CustomTicketStatusParser.of("closed__leader")]);
+    const dep: TicketSpec = { id: "b", status: "closed__leader", leader: "L" };
+
+    it("the dependent with the same leader is ready", () => {
+        assert.deepEqual(idsOf(graphOf([{ id: "a", deps: ["b"], leader: "L" }, dep], SAME_LEADER).ready()), ["a"]);
+    });
+
+    it("the dependent with another leader is blocked", () => {
+        const graph = graphOf([{ id: "a", deps: ["b"], leader: "M" }, dep], SAME_LEADER);
+        assert.deepEqual(graph.blocked()[0]?.blockerIds, ["b"]);
+    });
+
+    it("an epic with the same leader is not completed", () => {
+        const graph = graphOf([{ id: "e", type: "epic", deps: ["b"], leader: "L" }, dep], SAME_LEADER);
+        assert.deepEqual(graph.completedEpics(), []);
     });
 });
