@@ -84,6 +84,18 @@ Feature: Board
     When I run "ticket board"
     Then the output should contain "First <- [tid_2_e]"
 
+  Scenario: One leader's board says how many tickets have no leader
+    Given a ticket exists with ID "tid_2_e" and title "Second"
+    And a ticket exists with ID "tid_3_e" and title "Done one"
+    And ticket "tid_3_e" has status "merged"
+    When I run "ticket set tid_2_e leader bob"
+    And I run "ticket board --leader=bob"
+    Then the output should contain "On no leader's board, for they have no leader: 1 not-done tickets"
+
+  Scenario: The board of all leaders says nothing about tickets without one
+    When I run "ticket board"
+    Then the output should not contain "no leader"
+
   Scenario: Open tickets come by priority, a queued ticket they wait on changes nothing
     Given a ticket exists with ID "tid_2_e" and title "Queued one"
     And ticket "tid_2_e" has status "queued"

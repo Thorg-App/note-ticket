@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { FrontmatterValue } from "../core/frontmatter.js";
-import type { Ticket } from "../core/ticket.js";
+import { type Ticket, TicketField } from "../core/ticket.js";
 
 /**
  * The `--status` / `--assignee` / `--tag` / `--leader` / declared-field selection shared by every listing
@@ -23,6 +23,11 @@ export class TicketFilter {
         /** Field name (`leader` or a declared field) -> the exact value it must have (`--leader=alice`). */
         private readonly fieldValues: ReadonlyMap<string, string> = new Map(),
     ) {}
+
+    /** Whether it keeps one leader's tickets only. */
+    get isForOneLeader(): boolean {
+        return (this.fieldValues.get(TicketField.LEADER) ?? "") !== "";
+    }
 
     matches(ticket: Ticket): boolean {
         return (

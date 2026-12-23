@@ -66,6 +66,9 @@ export class BoardCommand {
         if (board.unplaced.length > 0) {
             blocks.push([`Not on the board: ${BoardCommand.statusCounts(board.unplaced)}`]);
         }
+        if (options.filter.isForOneLeader) {
+            blocks.push(...BoardCommand.withoutLeader(all, rules.doneStatuses));
+        }
         return blocks.length === 0
             ? TicketRow.text(["No tickets to show."])
             : blocks.map((block) => TicketRow.text(block)).join("\n");
@@ -84,6 +87,12 @@ export class BoardCommand {
             ...printed.flatMap((ticket) => rows.of(ticket, section.show, section.expect)),
             ...(hidden > 0 ? [`${CUT_MARK} ${hidden} more: \`${programName} board ${ALL_FLAG}\` with the same filters`] : []),
         ];
+    }
+
+    /** WHY said on every leader's board: a ticket without a leader is on none of them, and nobody would notice. */
+    private static withoutLeader(all: readonly Ticket[], doneStatuses: DoneStatuses): readonly (readonly string[])[] {
+        const count = all.filter((ticket) => ticket.leader === "" && !doneStatuses.meansWorkIsOver(ticket.status)).length;
+        return count === 0 ? [] : [[`On no leader's board, for they have no leader: ${count} not-done tickets`]];
     }
 
     /** `13 punted, 2 p2`, in order of first appearance. */

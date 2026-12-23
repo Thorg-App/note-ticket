@@ -214,7 +214,8 @@ store's config names. Without a `board` key it fails and says so. An unknown arg
 - Order: the section's date, then the queue's order for queued tickets, then priority and id.
 - A row is `<id> P<priority> [<status>] <short fields> <title> <- [<open deps>] (<age>)`. The age is the time since the
   file last changed, so a fresh clone shows `0h` everywhere.
-- Tickets that fit no section and are not done are counted by status on the last line.
+- Tickets that fit no section and are not done are counted by status below the sections.
+- With `--leader=X`, the last line counts the not-done tickets of the whole store that have no leader, if any.
 - `where`, `show` and `expect` MAY name declared fields, `status`, `priority`, `type`, `assignee` and `leader`.
 
 ## Leader
