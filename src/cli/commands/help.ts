@@ -3,6 +3,12 @@ import { LINE_SEPARATOR } from "../../core/text.js";
 /** The flag that prints the complete reference; the short help names it. */
 export const HELP_FULL_CLI_FLAG = "--help-full-cli";
 
+/** Scope rule at `create`, in both help depths. */
+const ONE_TICKET_ONE_WORK =
+    "One ticket = one focused piece of work. Different work, even on the same topic: create + link";
+/** The same rule at `add-note`, where scope creeps in: names only what a note MUST NOT do. */
+const NOTE_KEEPS_SCOPE = "MUST NOT add different work or repurpose the ticket: create a new one";
+
 /**
  * Help text. Two depths, composed from shared sections so no fact is written twice:
  *
@@ -49,6 +55,7 @@ Usage: ${cmd} <command> [args]
     private static coreCommands(): string {
         return `Commands (<id>: full id, unique substring, or N alone for tid_N_e):
   create [title] [options]  Create a ticket. Prints JSON with id and full_path.
+                            ${ONE_TICKET_ONE_WORK}
     -d, --description TEXT  Markdown body. MUST be self-contained: name files by repo-relative path.
                             Newlines: -d $'First line.\\n\\n- bullet'
     -t, --type TYPE         bug|feature|task|epic|chore [default: task]
@@ -68,7 +75,8 @@ Usage: ${cmd} <command> [args]
   next                      Queued tickets that may start now, best first. A slot is free: start the first
   queued                    All queued tickets in processing order; \` <- [ids]\`: what each still waits for
   link <id> <id> [id...]    Link tickets both ways. unlink <id> <id> removes it
-  add-note <id> [text]      Append a timestamped note (text, or stdin when absent)
+  add-note <id> [text]      Append a timestamped note (text, or stdin when absent).
+                            ${NOTE_KEEPS_SCOPE}
   ls [--status=X] [-T tag] [--leader=X]
                             List: <id> [<status>] - <title>[ <- [<dep ids>]]
   set <id> --<field> <value> [--<field> <value>...]
@@ -120,6 +128,7 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
     private static allCommands(): string {
         return `Commands:
   create [title] [options] Create ticket, prints JSON with id and full_path.
+                           ${ONE_TICKET_ONE_WORK}.
                            When creating tickets SPLIT them up so that processing each ticket
                            will fit into 200K context window. IF common planning is required for tickets
                            create a ticket for plan creation and make it a dependency of implementation tickets.
@@ -190,7 +199,8 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
   closed [--limit=N] [-a X] [-T X] List recently closed tickets (default 20, by mtime)
   show <id>                Display ticket
   edit <id>                Open ticket in $EDITOR
-  add-note <id> [text]     Append timestamped note (or pipe via stdin)
+  add-note <id> [text]     Append timestamped note (or pipe via stdin).
+                           ${NOTE_KEEPS_SCOPE}
   query [jq-filter]        Output tickets as JSONL (includes full_path)
   help, --help, -h         Short help
   ${HELP_FULL_CLI_FLAG}          This reference
