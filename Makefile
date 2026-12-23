@@ -1,4 +1,4 @@
-.PHONY: test build build-lib typecheck unit-test package-smoke
+.PHONY: test bdd build build-lib typecheck unit-test package-smoke
 
 # Every target runs with the shared ticket-id counter OFF (random ids): tests MUST NOT claim
 # real numbers over the network. BDD scenarios that need a counter start a local fake.
@@ -35,8 +35,13 @@ unit-test: $(NPM_STAMP)
 # path entirely. The on-demand path is not left untested: features/ticket_wrapper.feature
 # exercises it against an isolated copy of the tool, and CI smoke-tests a checkout with no
 # dist/ at all before this target ever runs.
-test: build build-lib unit-test
-	uv run --with behave behave
+test: build build-lib unit-test bdd
+
+# Every scenario has its own temp directory, so feature files can run side by side. BDD_JOBS: how many
+# behave processes at once; each prints its own summary, and one failure fails the target.
+BDD_JOBS ?= 3
+bdd: build
+	ls -S features/*.feature | xargs -P $(BDD_JOBS) -n 1 uv run --with behave behave --no-capture --format progress
 
 # The PACKAGED shape (read-only prefix, prebuilt bundle, no node_modules), which no other
 # target reaches -- `test`'s wrapper scenarios and CI's other smoke step both drive a

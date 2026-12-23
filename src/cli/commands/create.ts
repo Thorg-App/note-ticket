@@ -103,7 +103,18 @@ export class CreateOptionsParser {
 export class CreateCommand {
     static run(store: TicketStore, args: readonly string[], environment: CommandEnvironment): number {
         const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
-        const options = CreateOptionsParser.parse(args, rules.declaredFieldNames);
+        const typed = CreateOptionsParser.parse(args, rules.declaredFieldNames);
+        const options: CreateOptions = {
+            ...typed,
+            // WHY the leader too: a config may declare it with a type, but its flag is built in.
+            leader: DeclaredFieldFlag.checkedValue(TicketField.LEADER, typed.leader, rules),
+            declaredFieldValues: new Map(
+                [...typed.declaredFieldValues].map(([name, value]) => [
+                    name,
+                    DeclaredFieldFlag.checkedValue(name, value, rules),
+                ]),
+            ),
+        };
         // WHY before the id: a refused ticket must not claim a number from the counter.
         CreateCommand.requireStoreRules(rules, options);
         // WHY the parent first: an unresolvable parent must fail before an id is claimed from

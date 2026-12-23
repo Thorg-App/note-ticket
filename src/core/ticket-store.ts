@@ -176,6 +176,19 @@ export class TicketStore {
     }
 
     /**
+     * When the ticket's text last changed, in ms since the epoch; 0 when it cannot be read any more.
+     *
+     * WHY not `modifiedAtOrUndefined`: that is a symlink's own time, which `add-note` leaves alone.
+     */
+    modifiedMs(ticket: Ticket): number {
+        try {
+            return statSync(ticket.path).mtimeMs;
+        } catch {
+            return 0;
+        }
+    }
+
+    /**
      * Newest first, ties broken by ascending byte-wise path — GNU `ls -t`'s ordering.
      *
      * WHY nanoseconds: `ls -t` compares the full `st_mtim`, and `statSync().mtimeMs` is

@@ -10,6 +10,8 @@ import { CommandEnvironment } from "./command-environment.js";
 import { AddNoteCommand } from "./commands/add-note.js";
 import { AutoCloseEpicsCommand } from "./commands/auto-close-epics.js";
 import { BlockedCommand } from "./commands/blocked.js";
+import { BoardCommand } from "./commands/board.js";
+import { CheckCommand } from "./commands/check.js";
 import { ClosedCommand } from "./commands/closed.js";
 import { CreateCommand } from "./commands/create.js";
 import { DepCommand } from "./commands/dep.js";
@@ -92,6 +94,11 @@ class Cli {
                 return Cli.read(args, (store, options, rules) =>
                     QueuedCommand.render(store.loadAll(), options, rules.doneStatuses, environment.programName),
                 );
+            case "check":
+                return Cli.read(args, (store, options, rules) => CheckCommand.render(store.loadAll(), options, rules));
+            case "board":
+                // Not Cli.read: it refuses the arguments the listing commands skip.
+                return Cli.board(args, environment);
             case "closed":
                 // The store, not loadAll(): `closed` orders by file mtime and reads only the
                 // most recently modified files.
@@ -159,6 +166,13 @@ class Cli {
         const store = StoreResolver.forReadCommand();
         const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
         process.stdout.write(body(store, ListOptions.parse(args, rules.declaredFieldNames), rules));
+        return ExitCode.SUCCESS;
+    }
+
+    private static board(args: readonly string[], environment: CommandEnvironment): number {
+        const store = StoreResolver.forReadCommand();
+        const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
+        process.stdout.write(BoardCommand.render(store, args, rules, environment));
         return ExitCode.SUCCESS;
     }
 

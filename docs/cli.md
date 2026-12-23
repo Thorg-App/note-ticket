@@ -121,13 +121,16 @@ Without them every command behaves as described elsewhere on this page.
   `status_updated_iso`, `closed_iso`, `type`, `priority`, `assignee`, `external-ref`, `parent`,
   `created_from_dir`, `tags`, `profile`, `full_path`, `description`, `design`, `acceptance`,
   `tag`, `limit`). `leader` is built in too, but MAY be declared, e.g. to make it `required`.
-  `required` defaults to `false`. Values are free one-line strings.
+  `required` defaults to `false`. Values are free one-line strings, unless the entry has a type (next section).
   - `create --<name> <value>` writes the line, in config order right before `tags`. An empty value writes no line.
     Without a declaration `--<name>` stays `Unknown option: --<name>`.
   - `set <id> <name> [<value>]` sets the field; no value (or `""`) removes the line. `set` also
     accepts `assignee`, `leader` and `priority` (`0`-`4` only, never removed). Any other field fails and lists the settable ones.
-  - `ls`, `ready`, `blocked`, `closed`, `next`, `queued` take `--<name>=X` or `--<name> X`: exact match, ANDed
-    with `-a`/`-T`, like those flags.
+  - `set <id> --<name> <value> [--<name> <value> ...]` (or `--<name>=<value>`) sets several in one write and one
+    commit; `""` removes a field. All or nothing: one refused value changes no field. A value that looks
+    like a flag (`--<word>`, `--<word>=...`) is refused as a forgotten value, unless written `--<name>=<value>`.
+  - `ls`, `ready`, `blocked`, `closed`, `next`, `queued` take `--<name>=X` or `--<name> X`: exact match (a list `[a, b]`
+    by its items, whatever its spaces and quotes), ANDed with `-a`/`-T`, like those flags.
   - A required field missing on `create` fails (exit 1, nothing written, no id claimed):
     `Error: this ticket store requires mechanic: pass --mechanic <value> (set in <config>)`.
 - `tags_required` (default `false`): `create` without non-empty `--tags` fails the same way:
@@ -167,6 +170,52 @@ Without them every command behaves as described elsewhere on this page.
   command with `Error: ticket config <path> …`, like a broken shared-store flag. Help still prints.
 
 `ticket help` and `ticket --help-full-cli` list the store's rules under the tickets directory.
+
+## Field types
+
+A `fields` entry MAY say what values it takes. Without `type` a value is a free one-line string.
+
+```json
+"fields": [
+  {"name": "walk", "type": "enum", "values": ["none", "short", "heavy"], "help": "Heaviest run it needs."},
+  {"name": "next_step", "type": "text", "max_length": 250},
+  {"name": "check_after", "type": "date"},
+  {"name": "tried", "type": "list"}
+]
+```
+
+- `type`: `enum` (needs `values`, single words), `date` (`YYYY-MM-DD`, a real day), `list` (`[a, b]`) or `text`
+  (MAY have `max_length`, in characters). A value that YAML would misread is stored in quotes.
+- `help`: one line, printed by `ticket help` with the rule.
+- `create` and `set` refuse any other value (exit 1, nothing written):
+  `Error: walk must be one of: none, short, heavy. Got 'light'. Nothing was changed.`
+- Values already in the files are never refused on reading or rewritten. `ticket check` lists them, one
+  `<id> [<status>] <field> '<value>' must be ...` per line, and exits 0. It takes the filters of `ls`.
+
+## Board
+
+`ticket board [--all] [--leader=X] [--<field>=X] [-a X] [-T tag]` prints the tickets under the sections the
+store's config names. Without a `board` key it fails and says so. An unknown argument is refused.
+
+```json
+"board": {"sections": [
+  {"title": "Checks due", "where": {"check_after": "due"}, "show": ["check_after", "next_step"]},
+  {"title": "Running", "where": {"status": ["in_progress"]}, "show": ["mechanic", "next_step"], "expect": ["next_step"]},
+  {"title": "Open", "where": {"status": ["open"]}, "limit": 10}
+]}
+```
+
+- A ticket shows once, in the FIRST section whose `where` entries ALL hold. An entry is a list of values, or for a
+  field of type `date` `"due"` (today or before, UTC) or `"later"`. A value an `enum` field never holds is refused.
+  For a `list` field one matching item is enough. A date that is not a real `YYYY-MM-DD` day counts as due. A section that does not name `status` also takes done
+  tickets, e.g. one merged but still to be checked.
+- `show`: fields to print; a `text` field gets its own line. `expect`: fields to report as `NOT SET` when missing.
+  `limit`: most tickets to print; `--all` ignores it.
+- Order: the section's date, then the queue's order for queued tickets, then priority and id.
+- A row is `<id> P<priority> [<status>] <short fields> <title> <- [<open deps>] (<age>)`. The age is the time since the
+  file last changed, so a fresh clone shows `0h` everywhere.
+- Tickets that fit no section and are not done are counted by status on the last line.
+- `where`, `show` and `expect` MAY name declared fields, `status`, `priority`, `type`, `assignee` and `leader`.
 
 ## Leader
 

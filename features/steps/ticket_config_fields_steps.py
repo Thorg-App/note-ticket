@@ -166,3 +166,23 @@ def step_git_log_create_commits(context, count):
     subjects = _git(context, 'log', '--format=%s').splitlines()
     creates = [subject for subject in subjects if subject.startswith('ticket: create ')]
     assert len(creates) == int(count), f"expected {count} create commits, got {subjects}"
+
+
+# --- Expected text with double quotes or line breaks comes as a doc string ---
+
+
+@then(r'the output should be exactly')
+def step_output_exactly(context):
+    actual = context.stdout.rstrip('\n')
+    assert actual == context.text, f"output:\n{actual}\nexpected:\n{context.text}"
+
+
+@then(r'stderr should contain the text')
+def step_stderr_contains_text(context):
+    assert context.text in context.stderr, f"stderr:\n{context.stderr}\nexpected in it:\n{context.text}"
+
+
+@then(r'the file of ticket "(?P<ticket_id>[^"]+)" should have the line')
+def step_ticket_file_has_line(context, ticket_id):
+    lines = _ticket_file(context, ticket_id).read_text().splitlines()
+    assert context.text in lines, f"no line [{context.text}] in {lines}"

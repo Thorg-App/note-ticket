@@ -155,6 +155,16 @@ export class Ticket {
         return this.frontmatter.getString(TicketField.TITLE) ?? "";
     }
 
+    /** The title as its author typed it: `title` without the escapes the file needs. */
+    get titleText(): string {
+        return this.textField(TicketField.TITLE);
+    }
+
+    /** The text under `key`, unescaped, a list as `[a, b]`; `""` when the field is absent. */
+    textField(key: string): string {
+        return this.frontmatter.getText(key) ?? "";
+    }
+
     /**
      * The status text as the file spells it — deliberately NOT a `TicketStatus`: a
      * hand-edited or legacy file may hold anything (`done`, a typo, nothing at all), and

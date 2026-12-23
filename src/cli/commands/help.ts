@@ -71,6 +71,9 @@ Usage: ${cmd} <command> [args]
   add-note <id> [text]      Append a timestamped note (text, or stdin when absent)
   ls [--status=X] [-T tag] [--leader=X]
                             List: <id> [<status>] - <title>[ <- [<dep ids>]]
+  set <id> --<field> <value> [--<field> <value>...]
+                            Set several fields in one change: assignee, leader, priority or a field the
+                            store declares. "" removes one. A refused value changes nothing
   ready                     Open/in_progress non-epic tickets whose deps are all closed
   query [jq-filter]         Print tickets as JSONL, filtered by jq when a filter is given
 `;
@@ -152,6 +155,9 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
                            declares ("fields"); no value removes it. Declared fields also take
                            create --<field> <value>. leader and declared fields filter
                            ls|ready|blocked|closed|next|queued with --<field>=X
+  set <id> --<field> <value> [--<field> <value>...]
+                           The same for several fields in one change (one commit); "" removes a field.
+                           All or nothing: a refused value changes no field
   set <id> priority <0-4>  Set priority, 0=highest; raises a queued ticket
   auto-close-epics         Close every epic whose dependencies are all closed
   promote --from <status> --to <status> --commits-field <field> --into <ref>
@@ -176,6 +182,11 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
   ls|list [--status=X] [-a X] [-T X]   List tickets
   ready [-a X] [-T X]      List open/in-progress tickets with deps resolved (never epics)
   blocked [-a X] [-T X]    List open/in-progress tickets with unresolved deps
+  board [--all] [--leader=X] [-a X] [-T X]
+                           Tickets under the sections the store's ticket_config.json names ("board"),
+                           each once, in the first section it fits. (3h): time since the file changed.
+                           --all: no section is cut
+  check [-a X] [-T X]      List field values that the store's field types refuse. Changes nothing
   closed [--limit=N] [-a X] [-T X] List recently closed tickets (default 20, by mtime)
   show <id>                Display ticket
   edit <id>                Open ticket in $EDITOR

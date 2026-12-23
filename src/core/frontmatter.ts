@@ -22,6 +22,13 @@ const ITEM_WITH_COMMENT = /^(".*?"|'.*?'|[^"'].*?)\s+#.*$/;
 /** Text that an inline YAML list does not read as that one string unless it is quoted. */
 const NEEDS_QUOTES = /^[&*!|>%@`]|[[\]{},]|(^|\s)#|:(\s|$)/;
 
+/** Text that is the same string in YAML without quotes; anything doubtful is left out. */
+const PLAIN_TEXT = /^[A-Za-z0-9][^:#"'\\]*$/;
+/** One word that YAML may read as a number, date, boolean or null: `1.10`, `2026-12-25`, `true`. */
+const TYPED_WORD = /^(?:\d\S*|true|false|yes|no|on|off|y|n|null)$/i;
+/** Leaves out `- a`, `-1`, `.5` and `~`, which an inline YAML list refuses or reads as another type. */
+const PLAIN_LIST_ITEM_START = /^[A-Za-z0-9/_]/;
+
 /**
  * A `key: value` frontmatter line. `rawValue` is the on-disk text of that line, untouched: `""`
  * for a YAML block list, whose items are on the lines below (`Frontmatter.getArray` reads them).
@@ -78,6 +85,35 @@ export class FrontmatterValue {
         return `[${items.map((item) => FrontmatterValue.quotedIfNeeded(item)).join(", ")}]`;
     }
 
+    /** An inline array as typed, with quotes added to the items that need them: `[#12, 1.10, a]` -> `["#12", "1.10", a]`. */
+    static quotedArray(rawValue: string): string {
+        const pieces = rawValue.slice(1, -1).split(",");
+        // WHY tracked: in `["a, #12, b"]` the `#12` is inside someone's quotes; more quotes would end them early.
+        let openQuote: string | undefined;
+        const items = pieces.map((piece) => {
+            const item = piece.trim();
+            if (openQuote !== undefined) {
+                openQuote = item.endsWith(openQuote) ? undefined : openQuote;
+                return item;
+            }
+            const quote = QUOTES.find((each) => item.startsWith(each));
+            if (quote === undefined) {
+                return FrontmatterValue.quotedListItem(item);
+            }
+            openQuote = item.length > 1 && item.endsWith(quote) ? undefined : quote;
+            return item;
+        });
+        return `[${items.filter((item) => item !== "").join(", ")}]`;
+    }
+
+    /** An item without quotes around it, in quotes when YAML would not read it as that one string. */
+    private static quotedListItem(item: string): string {
+        const isPlain = PLAIN_LIST_ITEM_START.test(item) && !NEEDS_QUOTES.test(item) && !TYPED_WORD.test(item);
+        // WHY no double quotes around a backslash: YAML would read an escape there.
+        const quote = QUOTES.find((each) => !item.includes(each) && !(each === '"' && item.includes("\\")));
+        return item === "" || isPlain || quote === undefined ? item : `${quote}${item}${quote}`;
+    }
+
     private static quotedIfNeeded(item: string): string {
         // A quote at one end only: a piece of a quoted item that holds a comma, written back as it was.
         const isQuotedPiece = QUOTES.some((quote) => item.startsWith(quote) || item.endsWith(quote));
@@ -86,6 +122,29 @@ export class FrontmatterValue {
         }
         const quote = QUOTES.find((each) => !item.includes(each));
         return quote === undefined ? item : `${quote}${item}${quote}`;
+    }
+
+    /**
+     * Free text as one YAML scalar: plain when that is safe, else in quotes. `readText` reverses it.
+     *
+     * WHY single quotes for text with `"` or `\\`: they need no escapes, which `query` would print.
+     * Only text that also holds a `'` is written in double quotes with escapes.
+     */
+    static serializeText(text: string): string {
+        if (PLAIN_TEXT.test(text) && !TYPED_WORD.test(text)) {
+            return text;
+        }
+        const needsEscapes = /["\\]/.test(text);
+        return needsEscapes && !text.includes("'") ? `'${text}'` : `"${text.replace(/["\\]/g, "\\$&")}"`;
+    }
+
+    /** Free text from its raw form: quotes stripped, `\"` and `\\` in double quotes and `''` in single quotes unescaped. */
+    static readText(rawValue: string): string {
+        const text = FrontmatterValue.unquote(rawValue);
+        if (text === rawValue) {
+            return text;
+        }
+        return rawValue.startsWith('"') ? text.replace(/\\(["\\])/g, "$1") : text.replace(/''/g, "'");
     }
 
     /** Scalar or array, decided by the raw text — the shape `query` emits as JSON. */
@@ -167,6 +226,18 @@ export class Frontmatter {
     getString(key: string): string | undefined {
         const rawValue = this.get(key);
         return rawValue === undefined ? undefined : FrontmatterValue.unquote(rawValue);
+    }
+
+    /** Free text, unescaped; a block list reads as its inline form `[a, b]`. */
+    getText(key: string): string | undefined {
+        const index = this.indexOfKey(key);
+        if (index < 0) {
+            return undefined;
+        }
+        const blockList = this.blockListAt(index);
+        return blockList === undefined
+            ? FrontmatterValue.readText(this.get(key) as string)
+            : FrontmatterValue.serializeArray(blockList.items);
     }
 
     /** Items of an inline array or a block list, without quotes; an absent key yields an empty array. */

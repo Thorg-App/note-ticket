@@ -7,3 +7,8 @@
  * and bash never emitted CRLF.
  */
 export const LINE_SEPARATOR = "\n";
+
+/** The characters of `text`: an emoji is one, unlike in `text.length`, and a cut never splits it. */
+export function charactersOf(text: string): readonly string[] {
+    return [...text];
+}

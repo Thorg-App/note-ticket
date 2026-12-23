@@ -32,6 +32,8 @@ export class ListOptions {
         readonly limitText: string | undefined,
         /** Skipped arguments that are not flags. Only `queued` reads them, to catch a mistyped `queue <id>`. */
         readonly positionals: readonly string[],
+        /** Skipped arguments that look like flags. Only `board` reads them, to refuse a typo. */
+        readonly unknownFlags: readonly string[],
     ) {}
 
     /** Assignee + tag only — the filter of every command that fixes the status itself. */
@@ -61,6 +63,7 @@ export class ListOptions {
         let tag = "";
         let limit: string | undefined;
         const positionals: string[] = [];
+        const unknownFlags: string[] = [];
         const fieldValues = new Map<string, string>();
         const fieldNames = [TicketField.LEADER, ...declaredFieldNames];
         for (let index = 0; index < args.length; index++) {
@@ -87,10 +90,17 @@ export class ListOptions {
                 tag = ListOptions.separateValue(args, ++index, arg);
             } else if (!arg.startsWith("-")) {
                 positionals.push(arg);
+            } else {
+                // Skipped by the listing commands, as in bash.
+                unknownFlags.push(arg);
             }
-            // Unrecognised arguments are skipped, as in bash.
         }
-        return new ListOptions(new TicketFilter(statusFilter, assignee, tag, fieldValues), limit, positionals);
+        return new ListOptions(
+            new TicketFilter(statusFilter, assignee, tag, fieldValues),
+            limit,
+            positionals,
+            unknownFlags,
+        );
     }
 
     /** The field `arg` names, as `--<name>` or `--<name>=X`; `undefined` for any other argument. */

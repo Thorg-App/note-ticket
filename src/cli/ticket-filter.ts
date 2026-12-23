@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
+
+import { FrontmatterValue } from "../core/frontmatter.js";
 import type { Ticket } from "../core/ticket.js";
 
 /**
@@ -56,7 +59,18 @@ export class TicketFilter {
     /** Same rule as the assignee: an empty value matches everything, an absent field reads as `""`. */
     private fieldsMatch(ticket: Ticket): boolean {
         return [...this.fieldValues].every(
-            ([name, value]) => value === "" || (ticket.frontmatter.getString(name) ?? "") === value,
+            ([name, value]) => value === "" || TicketFilter.fieldHolds(ticket, name, value),
+        );
+    }
+
+    /** WHY lists by their items: `set` writes `[#12,a]` as `["#12", a]`, and the typed text must still find it. */
+    private static fieldHolds(ticket: Ticket, name: string, value: string): boolean {
+        const text = ticket.textField(name);
+        return (
+            text === value ||
+            (FrontmatterValue.isArray(text) &&
+                FrontmatterValue.isArray(value) &&
+                isDeepStrictEqual(ticket.arrayField(name), FrontmatterValue.parseArray(value)))
         );
     }
 }

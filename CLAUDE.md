@@ -17,6 +17,8 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `ticket-store.ts` — `TicketsDirectory.resolve()` (shared-store config first, else git root) and `TicketStore` (discovery/load/save); `collectFiles()` is the single source of truth for "what is a ticket file"
 - `ticket-config.ts` — `TicketConfig.sharedStoreRoot()`: walks cwd up to `/`, the TOPMOST `<dir>/.config/ticket/ticket_config.json` with `use_this_repo_tickets_for_all_subdirectories: true` wins. Directories, not git, because git cannot see the superproject from a submodule's worktree. A broken config throws `TicketConfigError` (adopted into `CliError` by `main.ts`), never skipped
 - `ticket-store-rules.ts` — `TicketStoreRules.forStoreRoot()`: the store root's config rules (`fields`, `tags_required`, `default_assignee_from_git`, `commit_ticket_changes`, `done_statuses`, `done_statuses_for_same_leader`, `plain_close_refused_for_tags`); absent keys = `NONE` = the defaults
+- `field-schema.ts` — `FieldSchema`: a declared field's type, limits and help line; the ONE check for `create`, `set` and `check`
+- `board.ts` — `BoardLayout` (the config's `board`) and `filledWith()`: each ticket in the first section it fits. Knows no role: sections are config
 - `done-statuses.ts` — `DoneStatuses`: `closed` + the config's `done_statuses` count as closed. `DepGraph.build`, `EpicAutoClose` and `StatusUpdate` REQUIRE one (a forgotten config is a compile error); `Ticket.isClosed` stays literal `closed`. `countsAsClosedFor(dependent, dependency)` adds the same-leader statuses; `isClosed`/`completedEpics` stay strict
 - `commit-promotion.ts` — `CommitPromotion.verdictFor()`: are a ticket's `<repo dir>:<sha>` entries all in a ref (merged / not-merged / no-entries / problems). Git behind the `CommitAncestryProbe` seam (`Git.commitAncestry`)
 - `created-from-dir.ts` — `CreatedFromDir.of()`: `create`'s `created_from_dir` (cwd relative to the store root, POSIX, `.` at root, absolute when outside); both paths realpath'd
@@ -76,7 +78,7 @@ The package publishes a library entry alongside the CLI bin (installed as `ticke
 
 ## Testing
 
-BDD tests using [Behave](https://behave.readthedocs.io/). Run with `make test` (requires `uv`, `node`/`npm`; builds the TS bundle and runs the unit tests first).
+BDD tests using [Behave](https://behave.readthedocs.io/). Run with `make test` (requires `uv`, `node`/`npm`; builds the TS bundle and runs the unit tests first). `make bdd BDD_JOBS=N` runs the feature files alone, N at a time.
 
 `make unit-test` (= `npm test`) runs the `src/core/` + `src/cli/` unit tests: `node:test`, sources in `test/*.test.ts`, transpiled by esbuild into `dist-test/` (WHY-NOT running `.ts` through node directly: node's TS support does not cover parameter properties and its flags vary by version). No test framework dependency — do NOT add vitest.
 

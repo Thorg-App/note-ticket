@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- Field types in `ticket_config.json`: a `fields` entry MAY carry `type` (`text`, `enum`, `date`, `list`), `values`, `max_length` and `help`. `create` and `set` refuse a wrong value and name the right ones; `ticket help` prints each field's rule. Entries without these keys take any value, as before.
+- `check`: lists field values the types refuse, e.g. in tickets older than the types. Changes nothing.
+- `set <id> --<field> <value> [--<field> <value>...]`: several fields in one change and one commit, all or nothing.
+- `board`: prints the tickets under the sections the config's `board` names. Library: `BoardLayout`, `FieldSchema`.
 - Queue: `queued` now means ready to start, waiting only for a free slot. New commands `queue <id> [--behind <id>...]`, `next` (queued tickets that may start now, best first) and `queued` (the whole line, with what each ticket still waits for). Order: priority, then longest queued; `--behind` (frontmatter `queued_behind`) adds a hard order that holds only while the ticket ahead is itself queued. `dep` on a queued ticket sets it back to `open` when a dependency is not closed. Library: `TicketQueue`, `QueueUpdate`, `UnclosedDepsError`, `QueueCycleError`, `Ticket.queuedBehind`, `Ticket.statusUpdatedIso`.
 - `leader`: a built-in optional field that names who leads the ticket. `create --leader <name>`, `set <id> leader [<name>]`, and `--leader=X` on every list command, without a config. A config that declares `leader` in `fields` still works, `required` included; `create` now writes it before all other declared fields, wherever the config lists it. Library: `Ticket.leader`, `TicketField.LEADER`, `NewTicketInput.leader`.
 - `done_statuses_for_same_leader` in `ticket_config.json`: custom statuses that count as closed only for a dependent with the same leader; default `["closed__merged-leader-master"]`, `[]` turns it off (`ready`, `blocked`, `show`, `queue`, `queued`, `next`). Library: `DoneStatuses.DEFAULT`, `DoneStatuses.forSameLeader`, `DoneStatuses.countsAsClosedFor`, `DepGraph.isClosedFor`.
@@ -28,6 +32,7 @@
 - New `punted` status (`ticket status <id> punted`): the ticket is deferred to the future. A punted ticket is not listed by `ready`/`blocked`, still appears in status-unfiltered listings (`ls`, `query`), and — unlike `closed` — keeps blocking tickets that depend on it.
 
 ### Changed
+- `set <id> <field> <value>` refuses extra words after the value instead of dropping them (an unquoted text kept only its first word).
 - **BREAKING:** `status <id> queued` and `setStatus(id, "queued")` are refused while a dependency is not closed, and leave a ticket that is already queued unchanged (no new `status_updated_iso`). `promote --to queued` is refused. `queued_behind` is a built-in key, so a config MUST NOT declare it as a field.
 - **Config, BREAKING:** a `ticket_config.json` that lists `queued` in `done_statuses`, or a name within 1 edit of a built-in status, ignoring case (`queud`, `Closed`), now fails to load (built-in names and their near misses are refused there). Remove or rename it.
 - **BREAKING:** `status`/`promote` refuse a custom name within 1 edit of a built-in status, also one already on disk (`queue`, `close`, `Open`). `reopen` and `pinned` (2 edits away) still pass.

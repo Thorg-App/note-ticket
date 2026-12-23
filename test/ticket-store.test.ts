@@ -295,6 +295,23 @@ describe("TicketStore byte ordering beyond the BMP", () => {
     });
 });
 
+describe("TicketStore.modifiedMs with a symlinked ticket", () => {
+    const tree = new TicketsTree();
+    after(() => rmSync(tree.root, { recursive: true, force: true }));
+
+    it("GIVEN a link older than its target THEN answers the target's time", () => {
+        const targetSeconds = 2_000;
+        const target = tree.write("outside/target.md", "---\nid: a1\n---\n");
+        const link = join(tree.root, "link.md");
+        symlinkSync(target, link);
+        utimesSync(target, targetSeconds, targetSeconds);
+        lutimesSync(link, 1_000, 1_000);
+        const store = new TicketStore(tree.root);
+
+        assert.equal(store.modifiedMs(store.load(link)), targetSeconds * 1_000);
+    });
+});
+
 describe("TicketStore symlink handling", () => {
     const tree = new TicketsTree();
 

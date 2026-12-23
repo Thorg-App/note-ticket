@@ -74,6 +74,15 @@ export class TicketsDirDescription {
                     "`set <id> <field> [<value>]` (no value removes it); filter with " +
                     "`ls|ready|blocked|closed|next|queued --<field>=X`.",
             );
+            for (const { name, schema } of rules.declaredFields) {
+                if (schema !== undefined) {
+                    const parts = [schema.valueRule, schema.help].filter((part) => part !== "");
+                    lines.push(`      ${name}: ${parts.join(". ")}`);
+                }
+            }
+        }
+        if (rules.board !== undefined) {
+            lines.push("    Board: `board [--leader=X]` prints the tickets by what they need next.");
         }
         if (rules.tagsRequired) {
             lines.push("    Tags are required: `create` fails without `--tags a,b`.");

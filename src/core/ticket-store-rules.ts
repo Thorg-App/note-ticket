@@ -7,8 +7,10 @@
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+import { BoardConfigError, BoardLayout } from "./board.js";
 import { CUSTOM_TICKET_STATUS_RULE, type CustomTicketStatus, CustomTicketStatusParser } from "./custom-ticket-status.js";
 import { DoneStatuses } from "./done-statuses.js";
+import { FieldSchema, FieldSchemaError } from "./field-schema.js";
 import { JSON_KEY_FULL_PATH, TICKET_STATUS_CLOSED, type Ticket, TicketField, VALID_TICKET_STATUSES } from "./ticket.js";
 import { TICKET_CONFIG_RELATIVE_PATH, TicketConfig, TicketConfigError } from "./ticket-config.js";
 
@@ -29,6 +31,8 @@ export const PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY = "plain_close_refused_for_tags";
 
 /** Config key: free text appended to the plain-close refusal (e.g. when to use each done status). */
 export const PLAIN_CLOSE_HINT_KEY = "plain_close_hint";
+/** Config key: the sections `board` prints (`BoardLayout`). */
+export const BOARD_KEY = "board";
 
 const FIELD_NAME_KEY = "name";
 const FIELD_REQUIRED_KEY = "required";
@@ -81,6 +85,8 @@ export interface DeclaredField {
     readonly name: string;
     /** `create` refuses a ticket without it. */
     readonly required: boolean;
+    /** What values it takes; absent when the config does not say. */
+    readonly schema?: FieldSchema;
 }
 
 /** A rule `create` broke: what is missing and the flag that supplies it. */
@@ -100,7 +106,7 @@ export interface MissingCreateValue {
  */
 export class TicketStoreRules {
     /** A store without a config, or with a config that sets none of the rule keys. */
-    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, DoneStatuses.DEFAULT, [], "");
+    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, DoneStatuses.DEFAULT, [], "", undefined);
 
     private constructor(
         /** The config these rules came from; `undefined` for `NONE`. */
@@ -115,6 +121,8 @@ export class TicketStoreRules {
         readonly plainCloseRefusedForTags: readonly string[],
         /** Text appended to the plain-close refusal; empty for none. */
         readonly plainCloseHint: string,
+        /** `undefined` when the config has no `board`. */
+        readonly board: BoardLayout | undefined,
     ) {}
 
     /**
@@ -131,15 +139,17 @@ export class TicketStoreRules {
 
     /** @throws TicketConfigError for a bad rule. */
     static parsed(configPath: string, config: Record<string, unknown>): TicketStoreRules {
+        const declaredFields = TicketStoreRules.declaredFieldsOf(configPath, config[FIELDS_KEY]);
         return new TicketStoreRules(
             configPath,
-            TicketStoreRules.declaredFieldsOf(configPath, config[FIELDS_KEY]),
+            declaredFields,
             TicketStoreRules.booleanOf(configPath, config, DEFAULT_ASSIGNEE_FROM_GIT_KEY, true),
             TicketStoreRules.booleanOf(configPath, config, TAGS_REQUIRED_KEY, false),
             TicketStoreRules.booleanOf(configPath, config, COMMIT_TICKET_CHANGES_KEY, false),
             TicketStoreRules.doneStatusesOf(configPath, config),
             TicketStoreRules.refusedTagsOf(configPath, config[PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY]),
             TicketStoreRules.hintOf(configPath, config[PLAIN_CLOSE_HINT_KEY]),
+            TicketStoreRules.boardOf(configPath, config[BOARD_KEY], declaredFields),
         );
     }
 
@@ -156,7 +166,8 @@ export class TicketStoreRules {
             this.commitTicketChanges ||
             this.doneStatuses.custom.length > 0 ||
             !isDeepStrictEqual(this.doneStatuses.forSameLeader, DoneStatuses.DEFAULT.forSameLeader) ||
-            this.plainCloseRefusedForTags.length > 0
+            this.plainCloseRefusedForTags.length > 0 ||
+            this.board !== undefined
         );
     }
 
@@ -187,6 +198,29 @@ export class TicketStoreRules {
             (field) => field.required && (declaredValues.get(field.name) ?? "") === "",
         );
         return missing === undefined ? undefined : { what: missing.name, flagUsage: `--${missing.name} <value>` };
+    }
+
+    /** The schema of a declared field; `undefined` for a built-in or free field. */
+    schemaOf(fieldName: string): FieldSchema | undefined {
+        return this.declaredFields.find((field) => field.name === fieldName)?.schema;
+    }
+
+    private static boardOf(
+        configPath: string,
+        value: unknown,
+        declaredFields: readonly DeclaredField[],
+    ): BoardLayout | undefined {
+        if (value === undefined) {
+            return undefined;
+        }
+        try {
+            return BoardLayout.parsed(value, declaredFields);
+        } catch (error) {
+            if (error instanceof BoardConfigError) {
+                throw new TicketConfigError(configPath, `has a bad "${BOARD_KEY}": it ${error.message}`, RULES_FIX_HINT);
+            }
+            throw error;
+        }
     }
 
     private static doneStatusesOf(configPath: string, config: Record<string, unknown>): DoneStatuses {
@@ -337,7 +371,23 @@ export class TicketStoreRules {
                 RULES_FIX_HINT,
             );
         }
-        return { name, required };
+        const schema = TicketStoreRules.fieldSchemaOf(configPath, name, record);
+        return schema === undefined ? { name, required } : { name, required, schema };
+    }
+
+    private static fieldSchemaOf(
+        configPath: string,
+        name: string,
+        entry: Record<string, unknown>,
+    ): FieldSchema | undefined {
+        try {
+            return FieldSchema.parsed(entry);
+        } catch (error) {
+            if (error instanceof FieldSchemaError) {
+                throw new TicketConfigError(configPath, `has the field "${name}" ${error.message}`, RULES_FIX_HINT);
+            }
+            throw error;
+        }
     }
 
     private static booleanOf(
