@@ -45,7 +45,15 @@ export {
 } from "./core/frontmatter.js";
 export { TicketStore, TicketsDirectory, type TicketsDirResolution } from "./core/ticket-store.js";
 export { TicketId, IdResolver, type IdCandidate, type IdResolution } from "./core/id.js";
-export { CounterTicketIdSource, TICKET_ID_COUNTER_URL_ENV, type TicketIdWarning } from "./core/ticket-id-counter.js";
+export {
+    CounterTicketIdSource,
+    TICKET_ID_COUNTER_URL_ENV,
+    type AsyncHttpPost,
+    type TicketIdWarning,
+} from "./core/ticket-id-counter.js";
+export type { HttpPostResult } from "./core/sync-http-post.js";
+export type { SingleFileCommitResult } from "./core/git.js";
+export { TicketCommit, type TicketCommitOptions, type TicketCommitResult } from "./core/ticket-commit.js";
 export { TicketRelation, type RelationAddition } from "./core/ticket-relations.js";
 // `DepGraph.build` and `EpicAutoClose.closedEpics` take the store's `DoneStatuses`
 // (`TicketStoreRules.forStoreRoot(root).doneStatuses`, or `DoneStatuses.DEFAULT` without a store).

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Library: `CounterTicketIdSource.nextAsync` claims a counter id over the caller's own asynchronous POST, and `TicketCommit.after` applies `commit_ticket_changes`. For a host such as an Obsidian plugin, which must not block and cannot run the child process of the default id source.
 - Field types in `ticket_config.json`: a `fields` entry MAY carry `type` (`text`, `enum`, `date`, `list`), `values`, `max_length` and `help`. `create` and `set` refuse a wrong value and name the right ones; `ticket help` prints each field's rule. Entries without these keys take any value, as before.
 - `check`: lists field values the types refuse, e.g. in tickets older than the types. Changes nothing.
 - `set <id> --<field> <value> [--<field> <value>...]`: several fields in one change and one commit, all or nothing.

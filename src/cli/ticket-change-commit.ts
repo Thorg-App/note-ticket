@@ -1,6 +1,6 @@
-import { Git } from "../core/git.js";
 import { LINE_SEPARATOR } from "../core/text.js";
 import type { Ticket } from "../core/ticket.js";
+import { TicketCommit } from "../core/ticket-commit.js";
 import type { TicketStoreRules } from "../core/ticket-store-rules.js";
 import type { CommandEnvironment } from "./command-environment.js";
 import { ExitCode } from "./exit-codes.js";
@@ -19,11 +19,9 @@ export class TicketChangeCommit {
      * @returns the command's exit code: SUCCESS, or TICKET_COMMIT_FAILED after a warning on stderr.
      */
     static after(rules: TicketStoreRules, ticket: Ticket, action: string, environment: CommandEnvironment): number {
-        if (!rules.commitTicketChanges) {
-            return ExitCode.SUCCESS;
-        }
-        const result = Git.commitOnlyFile(ticket.path, TicketChangeCommit.message(ticket, action, environment));
+        const result = TicketCommit.after(rules, ticket, action, { messagePrefix: environment.ticketCommitPrefix });
         switch (result.kind) {
+            case "off":
             case "committed":
             case "unchanged":
                 return ExitCode.SUCCESS;
@@ -40,11 +38,6 @@ export class TicketChangeCommit {
                 );
                 return ExitCode.TICKET_COMMIT_FAILED;
         }
-    }
-
-    /** `<prefix>ticket: <action> <id> "<title>"` */
-    static message(ticket: Ticket, action: string, environment: CommandEnvironment): string {
-        return `${environment.ticketCommitPrefix}ticket: ${action} ${ticket.id} "${ticket.title}"`;
     }
 
     private static warn(line: string, detail = ""): void {

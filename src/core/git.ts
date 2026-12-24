@@ -40,7 +40,7 @@ const TRAILING_NEWLINES = /\n+$/;
  */
 const LOCK_CONTENTION = /index\.lock|cannot lock ref|Unable to create '.*\.lock'/;
 /** How long a lock-contended mutation keeps retrying before it reports git's error. */
-const LOCK_RETRY_DEADLINE_MS = 60_000;
+export const LOCK_RETRY_DEADLINE_MS = 60_000;
 const LOCK_RETRY_MIN_PAUSE_MS = 50;
 /** WHY jittered: parallel writers that collided once must not retry in lockstep. */
 const LOCK_RETRY_PAUSE_JITTER_MS = 250;
@@ -148,7 +148,11 @@ export class Git {
      * so a commit landing in between (another agent's) is silently reverted by ours. `--only`
      * reads HEAD once, in the committing process, and `update-ref` refuses a moved HEAD.
      */
-    static commitOnlyFile(filePath: string, message: string): SingleFileCommitResult {
+    static commitOnlyFile(
+        filePath: string,
+        message: string,
+        lockRetryMs: number = LOCK_RETRY_DEADLINE_MS,
+    ): SingleFileCommitResult {
         const physicalPath = realpathSync(filePath);
         const repoRoot = Git.repoRoot(dirname(physicalPath));
         if (repoRoot === undefined) {
@@ -157,7 +161,7 @@ export class Git {
         const pathInRepo = relative(repoRoot, physicalPath);
         const tracked = Git.run(["ls-files", "--error-unmatch", "--", pathInRepo], repoRoot).ok;
         if (!tracked) {
-            const marked = Git.runRetryingOnLock(["add", "--intent-to-add", "--", pathInRepo], repoRoot);
+            const marked = Git.runRetryingOnLock(["add", "--intent-to-add", "--", pathInRepo], repoRoot, lockRetryMs);
             if (!marked.ok) {
                 return { kind: "failed", detail: marked.detail };
             }
@@ -169,6 +173,7 @@ export class Git {
         const committed = Git.runRetryingOnLock(
             ["commit", "--quiet", "--only", "-m", message, "--", pathInRepo],
             repoRoot,
+            lockRetryMs,
         );
         return committed.ok ? { kind: "committed" } : { kind: "failed", detail: committed.detail };
     }
@@ -177,8 +182,9 @@ export class Git {
     private static runRetryingOnLock(
         args: readonly string[],
         cwd: string,
+        lockRetryMs: number,
     ): { readonly ok: boolean; readonly detail: string } {
-        const deadline = Date.now() + LOCK_RETRY_DEADLINE_MS;
+        const deadline = Date.now() + lockRetryMs;
         for (;;) {
             const result = Git.run(args, cwd);
             if (result.ok || !LOCK_CONTENTION.test(result.detail) || Date.now() >= deadline) {

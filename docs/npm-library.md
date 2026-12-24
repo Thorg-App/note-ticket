@@ -155,6 +155,20 @@ const ticket = manager.create({
 console.log(ticket.id, ticket.path);
 ```
 
+`create` applies no store rules. A tool that wants the CLI's behavior does it itself:
+
+```typescript
+const rules = TicketStoreRules.forStoreRoot(storeRoot);
+const missing = rules.missingOnCreate(tags, new Map([["leader", leader]]));   // refuse when not undefined
+const id = await CounterTicketIdSource.nextAsync(process.env, post, warn);    // no blocking, no child process
+const manager = FileTicketManager.forDirectory(ticketsDir, { newTicketId: () => id });
+TicketCommit.after(rules, manager.create(input), "create", { lockRetryMs: 2000 }); // commit_ticket_changes
+```
+
+`post` is an `AsyncHttpPost`; use `nextAsync` inside Electron hosts such as Obsidian, where the default
+id source would start a second app. `TicketCommit.after` blocks while git runs and never throws git's
+failure: read its `kind`.
+
 ### Status
 
 ```typescript
