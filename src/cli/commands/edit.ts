@@ -49,7 +49,9 @@ export class EditCommand {
             process.stdout.write(`${PATH_PREFIX}${ticket.path}${LINE_SEPARATOR}`);
             return ExitCode.SUCCESS;
         }
-        return EditCommand.launch(Editor.configured(process.env), ticket.path);
+        const exitCode = EditCommand.launch(Editor.configured(process.env), ticket.path);
+        store.recordChange();
+        return exitCode;
     }
 
     /**

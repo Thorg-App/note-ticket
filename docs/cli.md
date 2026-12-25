@@ -95,12 +95,87 @@ use ONE store, `<dir>/_tickets`, create `<dir>/.config/ticket/ticket_config.json
 - `create` is still the only command that creates `<dir>/_tickets`.
 
 Many worktrees may write to the shared store at once. Each write is atomic per file, but there
-is no locking across processes, exactly as within one repo: two edits of the same ticket at the
-same moment keep the last one.
+is no locking across processes, exactly as within one repo: of two commands that change the same ticket
+at the same moment, the last write wins and the other change is lost. A store with
+`sync_ticket_changes` refuses the second write instead, see [Sync](#sync).
+
+## One tickets repo for many folders (`tickets_repo`)
+
+Tickets can live in a git repo of their own, which a team clones and shares.
+
+```bash
+git clone <url of the tickets repo> ~/tickets
+ticket use-repo ~/tickets      # once per machine; now `ticket` works from any folder
+```
+
+`use-repo <dir>` writes `"tickets_repo": "<absolute path>"` to your global config,
+`~/.config/ticket/ticket_config.json`, and keeps its other keys. `<dir>` MUST be the root of a git
+repo; else it fails (exit 1) and writes nothing.
+
+The same key in a folder's `<dir>/.config/ticket/ticket_config.json` sends `<dir>` and everything
+below it to that repo. The value is absolute, `~/...`, or relative to `<dir>`:
+
+```json
+{"tickets_repo": "../tickets"}
+```
+
+Which store a command uses, first match wins:
+
+1. The topmost folder config, from the current directory up, with `tickets_repo` or the shared-store
+   flag. With both in one file, `tickets_repo` wins.
+2. `tickets_repo` in the global config. It never beats a folder config, although your folders are
+   under `$HOME`. A global file WITHOUT `tickets_repo` is an ordinary folder config of `$HOME`.
+3. `<git-repo-root>/_tickets`.
+
+- A `tickets_repo` that is missing or is not the root of a git repo fails every command and names the
+  fix. It never falls back to another store.
+- Store rules (next section) come from the tickets repo's own config, not from the one that points to it.
+- `ticket help` names the store in use and the config that chose it.
+
+## Sync
+
+```bash
+ticket sync
+```
+
+Shares the store through the git repo that holds it: commits the changed ticket files (new, edited by
+hand, `add-note`, moved, deleted), fetches, merges, pushes. Needs git 2.38 or newer, a branch, and a
+remote that has that branch.
+
+In a repo that `tickets_repo` names, it also works before the first ticket: it makes the missing `_tickets`.
+
+With `"sync_ticket_changes": true` in the store rules it also starts by itself, as a background
+process that ends when it is done: after a command that changed a ticket, and on any command when the
+last sync is older than 2 minutes. A burst of changes becomes one push. The command never waits for it.
+
+- Meant for a repo that holds tickets only. It never publishes anything else: with an unpushed commit that
+  changes another file (except the ticket config), even if a later commit undoes it, it pushes nothing
+  and names the file.
+- It merges, never rebases or stashes, and builds the merge outside the checkout. Files you are
+  editing are safe, and no half-done merge is left.
+- With `sync_ticket_changes`, a command never saves over an edit that arrived after it read the ticket, from
+  a sync or another command: `Error: ticket <id> was changed, moved or deleted after it was read ...`, exit 1, and
+  that ticket is not saved. Run the command again. A command that changes several tickets (`link`, `unlink`,
+  `promote`, `auto-close-epics`) keeps those it had already saved; running it again does the rest. Known
+  gap: an edit that arrives in the microseconds between the check and the write is still lost. `ticket edit`
+  has no such check: your editor writes the file itself.
+- Conflict (you and someone else changed the same lines): your version stays, committed, nothing is
+  pushed, and the message gives the `git pull` to merge by hand. The same when git would write an edit of a
+  deleted ticket into a new one that looks like it. When you both created a ticket with the same file name,
+  the message says to rename yours.
+- A ticket file with git conflict markers, or without a readable frontmatter block or `id`, is left out and
+  named; the other tickets sync, and `ticket sync` exits 1.
+- `ticket sync` fails with the reason and the fix (exit 1). A failed background sync changes nothing
+  about the command that started it; the next command prints `Warning: ticket sync: <reason>. <fix>`
+  on stderr until a sync succeeds.
+- In the background git cannot ask for a password or passphrase, so it fails instead. Use an ssh agent
+  or a git credential helper.
+- One sync at a time per checkout. Its lock and state are in `<git dir>/ticket-sync/`; a lock whose
+  process is dead is taken over.
 
 ## Store rules: declared fields, required tags, ticket commits
 
-The config of the directory that holds `_tickets` — the shared-store config that won, else
+The config of the directory that holds `_tickets` — the tickets repo's, the shared-store config that won, else
 `<git-repo-root>/.config/ticket/ticket_config.json` — may also set these keys (all optional).
 Without them every command behaves as described elsewhere on this page.
 
@@ -111,6 +186,7 @@ Without them every command behaves as described elsewhere on this page.
   "default_assignee_from_git": false,
   "tags_required": true,
   "commit_ticket_changes": true,
+  "sync_ticket_changes": true,
   "done_statuses": ["closed__merged-master", "closed__dropped"],
   "plain_close_refused_for_tags": ["agent-task"]
 }
@@ -147,6 +223,8 @@ Without them every command behaves as described elsewhere on this page.
     written, a `Warning: ...` with git's output goes to stderr, and the exit code is **3**.
   - The ticket is not in a git repo: a warning, no commit, exit 0.
   - `add-note`, `edit` and a `dep` that changes no status do not commit.
+- `sync_ticket_changes` (default `false`): share ticket changes in the background, see [Sync](#sync). Works
+  with or without `commit_ticket_changes`, which adds one commit per change with its own message.
 - `done_statuses` (default none): custom statuses that count as closed. Each entry MUST follow
   the custom-status rule (see "Custom statuses") and MUST NOT be a built-in status. A ticket in
   one of them no longer blocks its dependents (`ready`, `blocked`, `dep cycle`, `show`), counts
@@ -233,6 +311,10 @@ without one has no `leader` line.
 `create` records `created_from_dir`: the directory it ran from, relative to the directory that
 holds `_tickets` (the top repo with a shared-store config, else the git root), with `/`
 separators. It is `.` at that directory itself, and the absolute path if `create` ran outside it.
+
+With `tickets_repo` in a folder's config it is relative to that folder. With `tickets_repo` in the
+global config it is `<git repo folder name>/<path in the repo>` (in a linked worktree, the main
+checkout's name), and is left out outside a git repo.
 
 ## File requirements and errors
 
@@ -364,7 +446,7 @@ All four flags are required (`--flag value` or `--flag=value`); a missing one is
 `--from` and reads its `--commits-field` frontmatter key (any key, declared in `fields` or not):
 
 - Entries are `<repo dir>:<sha>`, the dir relative to the directory holding `_tickets` (`.` for
-  that directory's own repo), e.g. `merged_commits: [app:1a2b3c4, docs:5d6e7f8]` or one scalar
+  that directory's own repo; with `tickets_repo` in a folder's config, relative to that folder), e.g. `merged_commits: [app:1a2b3c4, docs:5d6e7f8]` or one scalar
   `merged_commits: app:1a2b3c4`. The sha is hex, abbreviated or full.
 - The ticket moves to `--to` (never `queued`: this moves finished work) when EVERY entry is an ancestor of `--into` in its repo
   (`git -C <dir> merge-base --is-ancestor <sha> <ref>`), stamped like `status` does

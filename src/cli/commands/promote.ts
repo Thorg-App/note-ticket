@@ -111,7 +111,7 @@ export class PromoteCommand {
         const options = PromoteOptionsParser.parse(args, environment.programName);
         // Read before any write, so a broken config fails with nothing changed.
         const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
-        const promotion = new CommitPromotion(store.storeRoot, options.commitsField, options.into, Git.commitAncestry);
+        const promotion = new CommitPromotion(store.commitEntriesRoot, options.commitsField, options.into, Git.commitAncestry);
         // The clock is read once: one run is one decision, as in `auto-close-epics`.
         const now = environment.clock.nowIso();
         let exitCode: number = ExitCode.SUCCESS;

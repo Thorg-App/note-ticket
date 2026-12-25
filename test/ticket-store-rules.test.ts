@@ -85,7 +85,7 @@ describe("TicketStoreRules.parsed errors", () => {
         assert.match(configErrorOf({ fields: [{ name: "walk", required: "yes" }] }).message, /"required": "yes"/);
     });
 
-    for (const key of ["default_assignee_from_git", "tags_required", "commit_ticket_changes"]) {
+    for (const key of ["default_assignee_from_git", "tags_required", "commit_ticket_changes", "sync_ticket_changes"]) {
         it(`GIVEN a non-boolean ${key} THEN fails`, () => {
             assert.match(configErrorOf({ [key]: 1 }).message, new RegExp(`"${key}": 1, which must be true or false`));
         });

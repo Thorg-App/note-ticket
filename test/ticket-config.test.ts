@@ -19,6 +19,15 @@ const CONFIG_PATH = "/top/.config/ticket/ticket_config.json";
 const FLAG_TRUE = JSON.stringify({ [SHARED_STORE_FLAG]: true });
 const FLAG_FALSE = JSON.stringify({ [SHARED_STORE_FLAG]: false });
 
+function sharedStoreFlagIn(configPath: string, text: string): boolean {
+    return TicketConfig.parsed(configPath, text).sharedStore;
+}
+
+function sharedStoreRoot(cwd: string): string | undefined {
+    const choice = TicketConfig.storeChoice(cwd);
+    return choice?.kind === "shared-store" ? choice.folder : undefined;
+}
+
 /** A throwaway directory tree; `realpath`ed so macOS's `/var` -> `/private/var` cannot leak into assertions. */
 class ConfigTree {
     readonly root: string;
@@ -49,54 +58,54 @@ class ConfigTree {
     }
 }
 
-describe("TicketConfig.parsedFlag", () => {
+describe("the shared-store flag", () => {
     it("GIVEN the flag true THEN answers true", () => {
-        assert.equal(TicketConfig.parsedFlag(CONFIG_PATH, FLAG_TRUE), true);
+        assert.equal(sharedStoreFlagIn(CONFIG_PATH, FLAG_TRUE), true);
     });
 
     it("GIVEN the flag false THEN answers false", () => {
-        assert.equal(TicketConfig.parsedFlag(CONFIG_PATH, FLAG_FALSE), false);
+        assert.equal(sharedStoreFlagIn(CONFIG_PATH, FLAG_FALSE), false);
     });
 
     it("GIVEN an object without the flag THEN answers false", () => {
-        assert.equal(TicketConfig.parsedFlag(CONFIG_PATH, '{"other": 1}'), false);
+        assert.equal(sharedStoreFlagIn(CONFIG_PATH, '{"other": 1}'), false);
     });
 
     it("GIVEN the flag true after a UTF-8 byte order mark THEN answers true", () => {
-        assert.equal(TicketConfig.parsedFlag(CONFIG_PATH, `\uFEFF${FLAG_TRUE}`), true);
+        assert.equal(sharedStoreFlagIn(CONFIG_PATH, `\uFEFF${FLAG_TRUE}`), true);
     });
 
     it("GIVEN invalid JSON THEN throws naming the config path", () => {
         assert.throws(
-            () => TicketConfig.parsedFlag(CONFIG_PATH, "{nope"),
+            () => sharedStoreFlagIn(CONFIG_PATH, "{nope"),
             (error: unknown) => error instanceof TicketConfigError && error.message.includes(CONFIG_PATH),
         );
     });
 
     it("GIVEN invalid JSON THEN the message is one line", () => {
         assert.throws(
-            () => TicketConfig.parsedFlag(CONFIG_PATH, "{\n\nnope\n"),
+            () => sharedStoreFlagIn(CONFIG_PATH, "{\n\nnope\n"),
             (error: unknown) => error instanceof TicketConfigError && !error.message.includes("\n"),
         );
     });
 
     it("GIVEN a JSON array THEN throws", () => {
-        assert.throws(() => TicketConfig.parsedFlag(CONFIG_PATH, "[true]"), TicketConfigError);
+        assert.throws(() => sharedStoreFlagIn(CONFIG_PATH, "[true]"), TicketConfigError);
     });
 
     it("GIVEN JSON null THEN throws", () => {
-        assert.throws(() => TicketConfig.parsedFlag(CONFIG_PATH, "null"), TicketConfigError);
+        assert.throws(() => sharedStoreFlagIn(CONFIG_PATH, "null"), TicketConfigError);
     });
 
     it("GIVEN a string flag THEN throws naming the flag", () => {
         assert.throws(
-            () => TicketConfig.parsedFlag(CONFIG_PATH, JSON.stringify({ [SHARED_STORE_FLAG]: "true" })),
+            () => sharedStoreFlagIn(CONFIG_PATH, JSON.stringify({ [SHARED_STORE_FLAG]: "true" })),
             (error: unknown) => error instanceof TicketConfigError && error.message.includes(SHARED_STORE_FLAG),
         );
     });
 });
 
-describe("TicketConfig.sharedStoreRoot", () => {
+describe("the shared-store root", () => {
     let tree: ConfigTree;
 
     beforeEach(() => {
@@ -108,41 +117,41 @@ describe("TicketConfig.sharedStoreRoot", () => {
     });
 
     it("GIVEN no config anywhere THEN answers undefined", () => {
-        assert.equal(TicketConfig.sharedStoreRoot(tree.dir("a/b")), undefined);
+        assert.equal(sharedStoreRoot(tree.dir("a/b")), undefined);
     });
 
     it("GIVEN a config with the flag in an ancestor THEN answers that ancestor", () => {
         tree.config("top", FLAG_TRUE);
-        assert.equal(TicketConfig.sharedStoreRoot(tree.dir("top/sub/.worktree/x/src")), join(tree.root, "top"));
+        assert.equal(sharedStoreRoot(tree.dir("top/sub/.worktree/x/src")), join(tree.root, "top"));
     });
 
     it("GIVEN a config with the flag in cwd itself THEN answers cwd", () => {
         tree.config("top", FLAG_TRUE);
-        assert.equal(TicketConfig.sharedStoreRoot(tree.dir("top")), join(tree.root, "top"));
+        assert.equal(sharedStoreRoot(tree.dir("top")), join(tree.root, "top"));
     });
 
     it("GIVEN two configs with the flag THEN the topmost wins", () => {
         tree.config("top", FLAG_TRUE);
         tree.config("top/sub", FLAG_TRUE);
-        assert.equal(TicketConfig.sharedStoreRoot(tree.dir("top/sub/src")), join(tree.root, "top"));
+        assert.equal(sharedStoreRoot(tree.dir("top/sub/src")), join(tree.root, "top"));
     });
 
     it("GIVEN a higher config with the flag false THEN the lower one still wins", () => {
         tree.config("top", FLAG_FALSE);
         tree.config("top/sub", FLAG_TRUE);
-        assert.equal(TicketConfig.sharedStoreRoot(tree.dir("top/sub/src")), join(tree.root, "top/sub"));
+        assert.equal(sharedStoreRoot(tree.dir("top/sub/src")), join(tree.root, "top/sub"));
     });
 
     it("GIVEN a broken config ABOVE the winning one THEN still throws", () => {
         tree.config("top", "{broken");
         tree.config("top/sub", FLAG_TRUE);
-        assert.throws(() => TicketConfig.sharedStoreRoot(tree.dir("top/sub/src")), TicketConfigError);
+        assert.throws(() => sharedStoreRoot(tree.dir("top/sub/src")), TicketConfigError);
     });
 
     it("GIVEN a broken config BELOW the winning one THEN still throws", () => {
         tree.config("top", FLAG_TRUE);
         tree.config("top/sub", "{broken");
-        assert.throws(() => TicketConfig.sharedStoreRoot(tree.dir("top/sub/src")), TicketConfigError);
+        assert.throws(() => sharedStoreRoot(tree.dir("top/sub/src")), TicketConfigError);
     });
 
     // The CLI walks `process.cwd()`, which is always physical; a library caller may pass a link.
@@ -150,24 +159,24 @@ describe("TicketConfig.sharedStoreRoot", () => {
         tree.config("top", FLAG_TRUE);
         const link = join(tree.root, "link");
         symlinkSync(tree.dir("top/src"), link);
-        assert.equal(TicketConfig.sharedStoreRoot(link), join(tree.root, "top"));
+        assert.equal(sharedStoreRoot(link), join(tree.root, "top"));
     });
 
     it("GIVEN `.config` is a regular file THEN it is not a config", () => {
         writeFileSync(join(tree.dir("top"), ".config"), "");
-        assert.equal(TicketConfig.sharedStoreRoot(tree.dir("top/src")), undefined);
+        assert.equal(sharedStoreRoot(tree.dir("top/src")), undefined);
     });
 
     it("GIVEN the config path is a directory THEN throws a FileSystemError", () => {
         mkdirSync(join(tree.root, "top", TICKET_CONFIG_RELATIVE_PATH), { recursive: true });
-        assert.throws(() => TicketConfig.sharedStoreRoot(tree.dir("top")), FileSystemError);
+        assert.throws(() => sharedStoreRoot(tree.dir("top")), FileSystemError);
     });
 
     // root ignores file modes, so the unreadable case only means something for other users.
     it("GIVEN an unreadable config THEN throws a FileSystemError", { skip: process.getuid?.() === 0 }, () => {
         const path = tree.config("top", FLAG_TRUE);
         chmodSync(path, 0o000);
-        assert.throws(() => TicketConfig.sharedStoreRoot(tree.dir("top")), FileSystemError);
+        assert.throws(() => sharedStoreRoot(tree.dir("top")), FileSystemError);
     });
 });
 

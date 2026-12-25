@@ -14,14 +14,17 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 
 - `frontmatter.ts` — `Frontmatter` (key-order-preserving block, raw values) + `TicketDocument` (block + body, byte-exact round trip)
 - `ticket.ts` — `Ticket` entity: typed field accessors, immutable `withField`/`withoutField`, `toJsonRecord()` (the `query` payload), `TicketField` (the on-disk key names, one place), `TicketStatus` (the union of statuses this CLI WRITES — `Ticket.status` stays `string` because disk text is arbitrary; text becomes a `TicketStatus` only via `TicketStatusArgument.parsed`; `TicketStatus` = built-ins | branded `CustomTicketStatus`)
-- `ticket-store.ts` — `TicketsDirectory.resolve()` (shared-store config first, else git root) and `TicketStore` (discovery/load/save); `collectFiles()` is the single source of truth for "what is a ticket file"
-- `ticket-config.ts` — `TicketConfig.sharedStoreRoot()`: walks cwd up to `/`, the TOPMOST `<dir>/.config/ticket/ticket_config.json` with `use_this_repo_tickets_for_all_subdirectories: true` wins. Directories, not git, because git cannot see the superproject from a submodule's worktree. A broken config throws `TicketConfigError` (adopted into `CliError` by `main.ts`), never skipped
-- `ticket-store-rules.ts` — `TicketStoreRules.forStoreRoot()`: the store root's config rules (`fields`, `tags_required`, `default_assignee_from_git`, `commit_ticket_changes`, `done_statuses`, `done_statuses_for_same_leader`, `plain_close_refused_for_tags`); absent keys = `NONE` = the defaults
+- `ticket-store.ts` — `TicketsDirectory.resolve()` (folder config, then global config, then git root) and `TicketStore` (discovery/load/save); `collectFiles()` is the single source of truth for "what is a ticket file"
+- `ticket-config.ts` — `TicketConfig.storeChoice()`: which config chooses the store. Walks cwd up to `/`, the TOPMOST config with `use_this_repo_tickets_for_all_subdirectories` or `tickets_repo` wins; the global config's `tickets_repo` only when none does. Directories, not git, because git cannot see the superproject from a submodule's worktree. A broken config or missing repo throws `TicketConfigError` (adopted into `CliError` by `main.ts`), never skipped
+- `global-ticket-config.ts` — `GlobalTicketConfig.useRepo()`: writes `tickets_repo` to the user's global config
+- `ticket-sync.ts` — `TicketSync.run()`: commit, fetch, merge, push. Merges OUTSIDE the checkout (`git merge-tree`), because agents edit the files meanwhile. NEVER rebase, stash or leave a merge open in it
+- `sync-git.ts` / `sync-workspace.ts` / `sync-session.ts` — a sync's git calls (time limit, no prompts), its lock, request and state files in `<git dir>/ticket-sync/`, and one process's turn (`runNow`, `runInBackground`)
+- `ticket-store-rules.ts` — `TicketStoreRules.forStoreRoot()`: the store root's config rules (`fields`, `tags_required`, `default_assignee_from_git`, `commit_ticket_changes`, `sync_ticket_changes`, `done_statuses`, `done_statuses_for_same_leader`, `plain_close_refused_for_tags`); absent keys = `NONE` = the defaults
 - `field-schema.ts` — `FieldSchema`: a declared field's type, limits and help line; the ONE check for `create`, `set` and `check`
 - `board.ts` — `BoardLayout` (the config's `board`) and `filledWith()`: each ticket in the first section it fits. Knows no role: sections are config
 - `done-statuses.ts` — `DoneStatuses`: `closed` + the config's `done_statuses` count as closed. `DepGraph.build`, `EpicAutoClose` and `StatusUpdate` REQUIRE one (a forgotten config is a compile error); `Ticket.isClosed` stays literal `closed`. `countsAsClosedFor(dependent, dependency)` adds the same-leader statuses; `isClosed`/`completedEpics` stay strict
 - `commit-promotion.ts` — `CommitPromotion.verdictFor()`: are a ticket's `<repo dir>:<sha>` entries all in a ref (merged / not-merged / no-entries / problems). Git behind the `CommitAncestryProbe` seam (`Git.commitAncestry`)
-- `created-from-dir.ts` — `CreatedFromDir.of()`: `create`'s `created_from_dir` (cwd relative to the store root, POSIX, `.` at root, absolute when outside); both paths realpath'd
+- `created-from-dir.ts` — `CreatedFromDir.of()`: `create`'s `created_from_dir` (cwd relative to the store root or redirecting folder, POSIX, `.` at root, absolute when outside); `inGitRepo()` for the global config; both paths realpath'd
 - `id.ts` — `TicketId.generate()`, `IdResolver` (digits alone = exactly `tid_<digits>_e`; else exact beats partial; ambiguity is an error)
 - `ticket-id-counter.ts` — `CounterTicketIdSource`: `create`'s id rule (counter `tid_<N>_e`, else random `TicketId.generate()` + a warning callback; `TICKET_ID_COUNTER_URL`). CLI and library default. Tests MUST NOT reach the real counter: the Makefile, `npm test` and the BDD harness set the variable empty
 - `ticket-commit.ts` — `TicketCommit.after()`: `commit_ticket_changes` as a result value; shared by the CLI (`ticket-change-commit.ts` adds warnings and exit code) and library hosts
@@ -51,7 +54,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `ticket-lookup.ts` — the ONE place an `IdResolution` becomes a user-facing failure; carries bash's two different wordings (`ticket_path`'s vs `dep tree`'s)
 - `pager.ts` / `child-exit.ts` / `spawned-child.ts` — `show`'s `$TICKET_PAGER` handoff (TTY only) and the shared "adopt the child's exit code, 127 when the binary is missing" rule; `SpawnedChild` is the ONE place that policy lives, for `jq`, `$PAGER` and `$EDITOR` alike
 - `terminal.ts` — `Terminal` (`[ -t 0 ]`, `[ -t 1 ]`, read stdin), injected via `CommandEnvironment`. WHY an interface: the terminal arms of `edit` and `add-note` are unreachable from BDD, so only a unit test can say "both streams are terminals"
-- `store-resolver.ts` — bash `init_tickets_dir` semantics: `forReadCommand()`/`forWriteCommand()` require an existing dir, `forCreateCommand()` mkdir -p's it. `create` is the ONLY command allowed to, and bash does it BEFORE parsing args
+- `store-resolver.ts` — bash `init_tickets_dir` semantics: `forReadCommand()`/`forWriteCommand()` require an existing dir, `forCreateCommand()` mkdir -p's it, BEFORE parsing args as bash did; `forSyncCommand()` does so only in a tickets repo. No other command may
 - `tickets-dir-description.ts` — help's setup-aware "where do this directory's tickets live" text; NEVER throws for a setup problem (no repo, broken config), so help cannot fail
 - `command-environment.ts` / `program-name.ts` — the ambient process a command runs in: invoked program name (usage text interpolates it — `TICKET_INVOKED_AS`, never a hardcoded `ticket`), clock, new-id and default-assignee sources, working directory (`created_from_dir`). `CommandEnvironment.forProcess()` is the one place the real environment is bound; tests pass their own
 - `choice-argument.ts` — `ChoiceArgument`: the ONE rule for an argument that must be one of fixed literals (`invalid <noun> '<x>'. Must be one of: …` + the `Valid <nouns>:` usage tail). `TicketProfileArgument` (`commands/profile.ts`) is an instance; `TicketStatusArgument` (`commands/status.ts`) wraps one for the built-ins and also admits custom statuses
@@ -63,6 +66,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `ticket-change-commit.ts` — `commit_ticket_changes` after `create`/`set`/`queue`/status commands/`promote`, and a `dep` that changed the status; a failed commit warns and exits `ExitCode.TICKET_COMMIT_FAILED`
 - `plain-close-refusal.ts` — `plain_close_refused_for_tags`' user-facing text, shared by `status`/`close` (error) and `promote` (warning)
 - `declared-field-flag.ts` — `--<field>` spelling of declared fields and the one-line value rule (create, `set`, list filters)
+- `background-sync.ts` — `sync_ticket_changes` after any command: warns about the last failure, starts the detached one-shot sync process
 - `cli-error.ts` — `CliError`; `main.ts` renders it (and core's `CorruptTicketFileError`) as `Error: <message>`, exit 1 (or the error's own `exitCode`). `UsageError` is the subclass for bash's un-prefixed `Usage: …` lines
 - `exit-codes.ts` — every exit code in one place, including `128 + signal` for a signalled child
 - `broken-pipe.ts` — node ignores SIGPIPE, so a closed stdout is turned into exit 141 here
@@ -71,7 +75,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 
 Data model: Filenames are title-based (e.g., `my-note.md`). The `id` field in frontmatter is the stable identifier. `title` is stored in frontmatter (double-quoted). No `# heading` for title in body.
 
-Dependencies at runtime: **node**, **git** (repo-root resolution, unless a shared-store config applies), plus bash/coreutils/`find` for the launcher. **npm** only when the launcher has to build. **jq** only for `query <jq-filter>`.
+Dependencies at runtime: **node**, **git** (repo-root resolution, unless a config chooses the store; 2.38 for `sync`), plus bash/coreutils/`find` for the launcher. **npm** only when the launcher has to build. **jq** only for `query <jq-filter>`.
 
 ## Library API (npm)
 
@@ -84,7 +88,8 @@ BDD tests using [Behave](https://behave.readthedocs.io/). Run with `make test` (
 `make unit-test` (= `npm test`) runs the `src/core/` + `src/cli/` unit tests: `node:test`, sources in `test/*.test.ts`, transpiled by esbuild into `dist-test/` (WHY-NOT running `.ts` through node directly: node's TS support does not cover parameter properties and its flags vary by version). No test framework dependency — do NOT add vitest.
 
 - Feature files: `features/*.feature` - Gherkin scenarios covering all commands
-- Step definitions: `features/steps/ticket_steps.py`
+- Step definitions: `features/steps/`
+- Tests MUST NOT see the real HOME (its config may name a live tickets repo): start unit tests with `npm test`, not `node --test`
 - CI runs tests on push to master and all PRs
 
 Every new feature or behavior change MUST include BDD scenarios in the appropriate feature file.

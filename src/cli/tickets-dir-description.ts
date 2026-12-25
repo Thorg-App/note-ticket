@@ -2,9 +2,10 @@ import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { FileSystemError } from "../core/file-system-error.js";
+import { SYNC_INTERVAL_MS } from "../core/sync-workspace.js";
 import { LINE_SEPARATOR } from "../core/text.js";
-import { SHARED_STORE_FLAG, TICKET_CONFIG_RELATIVE_PATH, TicketConfigError } from "../core/ticket-config.js";
-import { TicketsDirectory } from "../core/ticket-store.js";
+import { SHARED_STORE_FLAG, TICKET_CONFIG_RELATIVE_PATH, TICKETS_REPO_KEY, TicketConfigError } from "../core/ticket-config.js";
+import { TicketsDirectory, type TicketsDirResolution } from "../core/ticket-store.js";
 import { TicketStoreRules } from "../core/ticket-store-rules.js";
 import { ExitCode } from "./exit-codes.js";
 
@@ -43,22 +44,36 @@ export class TicketsDirDescription {
             return (
                 `${LABEL} none. This directory is not inside a git repo and no shared-store config ` +
                 `(<dir>/${TICKET_CONFIG_RELATIVE_PATH} with {"${SHARED_STORE_FLAG}": true}) applies. ` +
-                "Run inside a git repo."
+                "Run inside a git repo, or name one tickets repo for all folders: `use-repo <dir>`."
             );
         }
-        const lines =
-            resolution.sharedStoreConfig === undefined
-                ? [`${LABEL} ${resolution.path} (<git-repo-root>/_tickets)`]
-                : [
-                      `${LABEL} ${resolution.path}`,
-                      `  Set by shared-store config ${resolution.sharedStoreConfig}: every directory at or below ` +
-                          `${dirname(resolution.path)}, nested repos included, uses this one store.`,
-                  ];
+        const lines = [...TicketsDirDescription.location(resolution)];
         if (!existsSync(resolution.path)) {
             lines.push("  It does not exist yet: `create` makes it; other commands fail until then.");
         }
         lines.push(...TicketsDirDescription.storeRules(TicketStoreRules.forStoreRoot(dirname(resolution.path))));
         return lines.join(LINE_SEPARATOR);
+    }
+
+    /** Where the store is, and why there. */
+    private static location(resolution: Extract<TicketsDirResolution, { kind: "resolved" }>): readonly string[] {
+        const { path, sharedStoreConfig, redirect } = resolution;
+        if (redirect !== undefined) {
+            const reach =
+                redirect.scope === "folder"
+                    ? `every directory at or below ${redirect.folder}, nested repos included, uses this tickets repo.`
+                    : "every directory without its own ticket config uses this tickets repo.";
+            const config = redirect.scope === "folder" ? "config" : "your global config";
+            return [`${LABEL} ${path}`, `  Set by "${TICKETS_REPO_KEY}" in ${config} ${redirect.configPath}: ${reach}`];
+        }
+        if (sharedStoreConfig !== undefined) {
+            return [
+                `${LABEL} ${path}`,
+                `  Set by shared-store config ${sharedStoreConfig}: every directory at or below ` +
+                    `${dirname(path)}, nested repos included, uses this one store.`,
+            ];
+        }
+        return [`${LABEL} ${path} (<git-repo-root>/_tickets)`];
     }
 
     /** What the store's config changes about the commands; nothing when it changes nothing. */
@@ -94,6 +109,13 @@ export class TicketsDirDescription {
             lines.push(
                 "    Ticket changes are committed: create, set, queue and start/close/reopen/status commit the one " +
                     `ticket file (message prefix from $TICKET_COMMIT_PREFIX). A failed commit warns and exits ${ExitCode.TICKET_COMMIT_FAILED}.`,
+            );
+        }
+        if (rules.syncTicketChanges) {
+            lines.push(
+                "    Ticket changes are shared: after a change, and when the last sync is older than " +
+                    `${SYNC_INTERVAL_MS / 60_000} min, a background process commits changed ticket files, merges and pushes. ` +
+                    "Do not run git for tickets. `sync` does it now; a `Warning: ticket sync: ...` says why it fails and the fix.",
             );
         }
         if (rules.doneStatuses.custom.length > 0) {

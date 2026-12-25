@@ -4,7 +4,9 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
-import { dirname, relative } from "node:path";
+import { basename, dirname, relative, resolve } from "node:path";
+
+import { BlockingPause } from "./blocking-pause.js";
 
 const GIT_BINARY = "git";
 const OUTPUT_ENCODING = "utf8";
@@ -45,6 +47,37 @@ const LOCK_RETRY_MIN_PAUSE_MS = 50;
 /** WHY jittered: parallel writers that collided once must not retry in lockstep. */
 const LOCK_RETRY_PAUSE_JITTER_MS = 250;
 
+/** `git commit` when a new file's intent-to-add mark is not in the index (`git add` words it differently). */
+const MARK_LOST = /did not match any file\(s\) known to git/;
+const MAX_MARK_ATTEMPTS = 5;
+
+/** The variables that make git use another repo than the one at its working directory. Git sets them for hooks. */
+const REPO_LOCATION_VARIABLES = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+] as const;
+
+const GIT_DIR_SUFFIX = /\.git$/;
+
+interface GitRun {
+    readonly ok: boolean;
+    readonly status: number | null;
+    /** Everything git printed, trimmed. */
+    readonly detail: string;
+}
+
+/** The checkout a directory is in. */
+export interface GitCheckout {
+    readonly root: string;
+    /** The folder name of the repo: for a linked worktree the main checkout's, because the worktree's own goes away. */
+    readonly repoName: string;
+}
+
 /**
  * Every query (not `commitOnlyFile`, which reports what happened) is best-effort and answers `undefined` rather than throwing: git may be
  * missing, the directory may not be a repository, and the setting may simply be unset.
@@ -55,6 +88,34 @@ export class Git {
     /** Absolute path of the enclosing repository's root, as `git rev-parse --show-toplevel`. */
     static repoRoot(cwd: string): string | undefined {
         return Git.output(["rev-parse", "--show-toplevel"], cwd);
+    }
+
+    /**
+     * This process's environment without `REPO_LOCATION_VARIABLES`: git then finds the repo by its
+     * working directory, also when the caller is a git hook of another repo.
+     */
+    static environmentByDirectory(): NodeJS.ProcessEnv {
+        const environment = { ...process.env };
+        for (const name of REPO_LOCATION_VARIABLES) {
+            delete environment[name];
+        }
+        return environment;
+    }
+
+    static checkout(cwd: string): GitCheckout | undefined {
+        const output = Git.output(["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"], cwd);
+        const [root, gitDir, commonDir] = output?.split("\n") ?? [];
+        if (root === undefined || gitDir === undefined || commonDir === undefined) {
+            return undefined;
+        }
+        // WHY resolved: git answers `--git-common-dir` relative to `cwd`.
+        const sharedGitDir = realpathSync(resolve(cwd, commonDir));
+        if (realpathSync(gitDir) === sharedGitDir) {
+            return { root, repoName: basename(root) };
+        }
+        // `<main checkout>/.git`; or, for a submodule or bare repo, a git dir that has the repo's own name.
+        const name = basename(sharedGitDir).replace(GIT_DIR_SUFFIX, "");
+        return { root, repoName: name === "" ? basename(dirname(sharedGitDir)) : name };
     }
 
     /** `git config user.name` — the assignee `create` falls back to. */
@@ -75,10 +136,16 @@ export class Git {
      * intact, and a repository path ending in whitespace is not corrupted. `.trim()` was
      * wrong on both counts.
      */
-    private static output(args: readonly string[], cwd?: string): string | undefined {
+    private static output(
+        args: readonly string[],
+        cwd?: string,
+        environment?: NodeJS.ProcessEnv,
+    ): string | undefined {
         try {
             const stdout = execFileSync(GIT_BINARY, args, {
                 ...(cwd === undefined ? {} : { cwd }),
+                // WHY never `env: process.env`: node then reads every variable through its slow live object (~50 ms).
+                ...(environment === undefined ? {} : { env: environment }),
                 encoding: OUTPUT_ENCODING,
                 stdio: ["ignore", "pipe", "ignore"],
             }).replace(TRAILING_NEWLINES, "");
@@ -154,49 +221,63 @@ export class Git {
         lockRetryMs: number = LOCK_RETRY_DEADLINE_MS,
     ): SingleFileCommitResult {
         const physicalPath = realpathSync(filePath);
-        const repoRoot = Git.repoRoot(dirname(physicalPath));
+        const environment = Git.environmentByDirectory();
+        const repoRoot = Git.output(["rev-parse", "--show-toplevel"], dirname(physicalPath), environment);
         if (repoRoot === undefined) {
             return { kind: "not-a-repo" };
         }
         const pathInRepo = relative(repoRoot, physicalPath);
-        const tracked = Git.run(["ls-files", "--error-unmatch", "--", pathInRepo], repoRoot).ok;
-        if (!tracked) {
-            const marked = Git.runRetryingOnLock(["add", "--intent-to-add", "--", pathInRepo], repoRoot, lockRetryMs);
-            if (!marked.ok) {
-                return { kind: "failed", detail: marked.detail };
-            }
-        } else if (Git.run(["diff", "--quiet", "HEAD", "--", pathInRepo], repoRoot).ok) {
+        const run = (args: readonly string[]): GitRun => Git.run(args, repoRoot, environment);
+        const runRetrying = (args: readonly string[]): GitRun => Git.retryingOnLock(() => run(args), lockRetryMs);
+        const isTracked = (): boolean => run(["ls-files", "--error-unmatch", "--", pathInRepo]).ok;
+        const isCommitted = (): boolean => run(["diff", "--quiet", "HEAD", "--", pathInRepo]).ok;
+        const isNew = !isTracked();
+        if (!isNew && isCommitted()) {
             // WHY only for a tracked file: `diff` does not see an untracked one, it reads as clean.
             // A tracked file in an unborn branch fails this `diff` (no HEAD) and is committed.
             return { kind: "unchanged" };
         }
-        const committed = Git.runRetryingOnLock(
-            ["commit", "--quiet", "--only", "-m", message, "--", pathInRepo],
-            repoRoot,
-            lockRetryMs,
+        const committed = Git.committingMarked(
+            () => (isNew ? runRetrying(["add", "--intent-to-add", "--", pathInRepo]) : undefined),
+            () => runRetrying(["commit", "--quiet", "--only", "-m", message, "--", pathInRepo]),
         );
-        return committed.ok ? { kind: "committed" } : { kind: "failed", detail: committed.detail };
+        if (committed.ok) {
+            return { kind: "committed" };
+        }
+        // A background ticket sync may have committed the file since the check above; then git has nothing to commit.
+        return isTracked() && isCommitted() ? { kind: "unchanged" } : { kind: "failed", detail: committed.detail };
     }
 
-    /** `run`, retried with a short jittered pause while git reports lock contention (`LOCK_CONTENTION`). */
-    private static runRetryingOnLock(
-        args: readonly string[],
-        cwd: string,
-        lockRetryMs: number,
-    ): { readonly ok: boolean; readonly detail: string } {
-        const deadline = Date.now() + lockRetryMs;
-        for (;;) {
-            const result = Git.run(args, cwd);
-            if (result.ok || !LOCK_CONTENTION.test(result.detail) || Date.now() >= deadline) {
-                return result;
+    /**
+     * Marks new files intent-to-add, then commits them; both again when the mark got lost. WHY it does:
+     * `git commit --only` of another process reads the index before it locks it, so it can write
+     * back an index without a mark that was made in between.
+     *
+     * @param mark `undefined` when there is no new file.
+     */
+    static committingMarked<R extends { readonly ok: boolean; readonly detail: string }>(mark: () => R | undefined, commit: () => R): R {
+        for (let attempt = 1; ; attempt += 1) {
+            const marked = mark();
+            if (marked?.ok === false) {
+                return marked;
             }
-            Git.pause(LOCK_RETRY_MIN_PAUSE_MS + Math.random() * LOCK_RETRY_PAUSE_JITTER_MS);
+            const committed = commit();
+            if (committed.ok || !MARK_LOST.test(committed.detail) || attempt >= MAX_MARK_ATTEMPTS) {
+                return committed;
+            }
         }
     }
 
-    /** A blocking pause: the CLI entrypoint is synchronous. */
-    private static pause(milliseconds: number): void {
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+    /** `attempt`, repeated with a short jittered pause while git reports lock contention (`LOCK_CONTENTION`). */
+    static retryingOnLock<R extends { readonly ok: boolean; readonly detail: string }>(attempt: () => R, lockRetryMs: number): R {
+        const deadline = Date.now() + lockRetryMs;
+        for (;;) {
+            const result = attempt();
+            if (result.ok || !LOCK_CONTENTION.test(result.detail) || Date.now() >= deadline) {
+                return result;
+            }
+            BlockingPause.for(LOCK_RETRY_MIN_PAUSE_MS + Math.random() * LOCK_RETRY_PAUSE_JITTER_MS);
+        }
     }
 
     /**
@@ -209,9 +290,11 @@ export class Git {
     private static run(
         args: readonly string[],
         cwd: string,
-    ): { readonly ok: boolean; readonly status: number | null; readonly detail: string } {
+        environment?: NodeJS.ProcessEnv,
+    ): GitRun {
         const result = spawnSync(GIT_BINARY, args, {
             cwd,
+            ...(environment === undefined ? {} : { env: environment }),
             encoding: OUTPUT_ENCODING,
             stdio: ["ignore", "pipe", "pipe"],
         });

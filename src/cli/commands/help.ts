@@ -202,6 +202,11 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
   add-note <id> [text]     Append timestamped note (or pipe via stdin).
                            ${NOTE_KEEPS_SCOPE}
   query [jq-filter]        Output tickets as JSONL (includes full_path)
+  sync                     Share tickets through git now: commit changed ticket files, fetch, merge,
+                           push. Leaves a broken ticket file out and names it (exit 1). With
+                           "sync_ticket_changes": true in the store's config it also runs by itself
+  use-repo <dir>           Use the git repo at <dir> as the ticket store of every folder without its
+                           own ticket config (writes "tickets_repo" to ~/.config/ticket/ticket_config.json)
   help, --help, -h         Short help
   ${HELP_FULL_CLI_FLAG}          This reference
 `;
@@ -212,7 +217,11 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
 their worktrees, put {"use_this_repo_tickets_for_all_subdirectories": true} in
 <dir>/.config/ticket/ticket_config.json: the topmost such <dir> at or above you wins, and its
 <dir>/_tickets is used (no git repo needed).
-create records created_from_dir: where it ran, relative to the directory holding _tickets.
+To keep them in a separate git repo, put {"tickets_repo": "<path>"} in that file instead: absolute,
+~/..., or relative to <dir>. Without any such config, "tickets_repo" in ~/.config/ticket/ticket_config.json
+applies (see use-repo). A tickets repo that is missing is an error.
+create records created_from_dir: where it ran, relative to the directory holding _tickets (with
+"tickets_repo": to <dir>, or for the global config <repo folder name>/<path in it>).
 Tickets may be organized into nested subfolders (e.g. _tickets/backend/api/foo.md)
 by simply moving the files; all commands search every nesting level.
 Every .md file at any depth is a ticket, except those inside a hidden

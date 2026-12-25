@@ -40,7 +40,8 @@ Feature: Ticket Directory Resolution
     Then the command should fail
     And the output should contain "does not exist"
 
-  # `create` is the ONLY command allowed to bring _tickets into being (bash WRITE_COMMANDS).
+  # `create` is the ONLY command allowed to bring _tickets into being (bash WRITE_COMMANDS),
+  # besides `sync` in a tickets repo (ticket_sync.feature).
   # A mutation that let every write command mkdir it would turn a typo'd repo into a new,
   # empty ticket store instead of an error.
   Scenario: Error when no tickets directory for a write command

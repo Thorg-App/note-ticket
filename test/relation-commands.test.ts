@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import { FixedClock } from "../src/core/clock.js";
@@ -129,4 +132,38 @@ describe("relation command argument handling", () => {
             "Usage: ticket unlink <id> <target-id>",
         ]);
     });
+});
+
+/** Writes one ticket, then refuses, as a store does when a sync changed the next file meanwhile. */
+class SecondSaveFailsStore extends TicketStore {
+    private saves = 0;
+
+    override save(ticket: Ticket): void {
+        this.saves += 1;
+        if (this.saves > 1) {
+            throw new Error("second save");
+        }
+        super.save(ticket);
+    }
+}
+
+describe("GIVEN a command on two tickets whose second save failed WHEN it runs again THEN it completes", () => {
+    const cases = [
+        { run: LinkCommand.run, before: [[], []], after: ["[b]", "[a]"] },
+        { run: UnlinkCommand.run, before: [["b"], ["a"]], after: ["[]", "[]"] },
+    ] as const;
+    for (const { run, before, after } of cases) {
+        it(run === LinkCommand.run ? "link" : "unlink", (t) => {
+            const dir = mkdtempSync(join(tmpdir(), "relation-rerun-test-"));
+            t.after(() => rmSync(dir, { recursive: true, force: true }));
+            t.mock.method(process.stdout, "write", () => true);
+            const store = new TicketStore(dir);
+            ["a", "b"].forEach((id, index) => {
+                store.save(new Ticket(join(dir, `${id}.md`), ticketOf(id, before[index] ?? []).document));
+            });
+            assert.throws(() => run(new SecondSaveFailsStore(dir), ["a", "b"]), /second save/);
+            const exitCode = run(store, ["a", "b"]);
+            assert.deepEqual([exitCode, ...store.loadAll().map(linksOf)], [0, ...after]);
+        });
+    }
 });

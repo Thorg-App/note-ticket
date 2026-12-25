@@ -44,6 +44,40 @@ describe("GIVEN a new ticket in a git repository", () => {
         assert.deepEqual(TicketCommit.after(rulesOf({}), ticket, "create"), { kind: "off" });
     });
 
+    it("WHEN git's variables point at another repo, as in a git hook, THEN the ticket's own repo gets the commit", (t) => {
+        const other = fs.mkdtempSync(path.join(os.tmpdir(), "ticket-commit-other-"));
+        execFileSync("git", ["init", "--quiet", other]);
+        const rules = rulesOf({ commit_ticket_changes: true });
+        t.after(() => {
+            delete process.env.GIT_DIR;
+            fs.rmSync(other, { recursive: true, force: true });
+        });
+        process.env.GIT_DIR = path.join(other, ".git");
+        const result = TicketCommit.after(rules, ticket, "create");
+        delete process.env.GIT_DIR;
+        assert.deepEqual([result.kind, git("log", "--format=%s")], ["committed", 'ticket: create tid_7_e "Fix it"']);
+    });
+
+    it("WHEN a commit of another process drops the new file from the index THEN it is committed all the same", (t) => {
+        const rules = rulesOf({ commit_ticket_changes: true });
+        const bin = fs.mkdtempSync(path.join(os.tmpdir(), "ticket-commit-bin-"));
+        const previousPath = process.env.PATH;
+        t.after(() => {
+            process.env.PATH = previousPath;
+            fs.rmSync(bin, { recursive: true, force: true });
+        });
+        const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+        fs.writeFileSync(
+            path.join(bin, "git"),
+            `#!/bin/sh\nif [ "$1" = commit ] && [ ! -e '${bin}/raced' ]; then\n  touch '${bin}/raced'\n` +
+                `  '${realGit}' rm -q -f --cached _tickets/fix-it.md\nfi\nexec '${realGit}' "$@"\n`,
+            { mode: 0o755 },
+        );
+        process.env.PATH = `${bin}${path.delimiter}${previousPath}`;
+        const result = TicketCommit.after(rules, ticket, "create");
+        assert.deepEqual([result.kind, fs.existsSync(path.join(bin, "raced"))], ["committed", true]);
+    });
+
     it("WHEN another git process keeps the lock longer than `lockRetryMs` THEN the commit fails", () => {
         const rules = rulesOf({ commit_ticket_changes: true });
         fs.writeFileSync(path.join(repoDir, ".git", "index.lock"), "");

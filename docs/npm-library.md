@@ -63,7 +63,8 @@ FileTicketManager.forDirectory(ticketsDir, options?)  // an explicit directory
 
 `forRepository` resolves the directory exactly as the CLI does: `<dir>/_tickets` for the topmost
 ancestor with a shared-store config (see [cli.md](cli.md#one-store-for-nested-repos-shared-store-config)),
-else `<git-repo-root>/_tickets`. It throws a plain `Error` when neither applies, and a
+or the repo that `tickets_repo` names (see [cli.md](cli.md#one-tickets-repo-for-many-folders-tickets_repo)),
+else `<git-repo-root>/_tickets`. The library never syncs; with `sync_ticket_changes` its changes go out with the next CLI command's sync. It throws a plain `Error` when neither applies, and a
 `TicketConfigError` for a config it cannot understand — `forDirectory` is the way to point the
 library somewhere else. A `forRepository` manager's `create` records `cwd` as `created_from_dir`,
 as the CLI does; a `forDirectory` manager has no such directory and writes no `created_from_dir`. Neither factory requires the directory to exist yet — `create` makes it.
@@ -352,10 +353,11 @@ const { ticket: toSave, leftQueueForDepIds } = QueueUpdate.dependencyAdded(withD
 | `MissingTicketIdError` | A `.md` file parsed but has no `id`. | `path` |
 | `MissingFrontmatterBlockError` | A `.md` file has no readable frontmatter block (CRLF files land here, and the message says so). | `path` |
 | `FileSystemError` | The OS refused a read/write/list (EACCES, EROFS, ENOSPC, …). | `path`, `code` |
+| `TicketChangedMeanwhileError` | In a store with `sync_ticket_changes`: the file changed, moved or was deleted since this manager read it. That ticket is not written; `get` it again and redo the change. `autoCloseEpics` keeps the epics it had already closed. | `ticketId`, `path` |
 | `PlainCloseRefusedError` | `setStatus(id, "closed")` on a ticket carrying a tag the store config lists in `plain_close_refused_for_tags`. Nothing is written. | `ticketId`, `tag`, `allowedStatuses` (the config's `done_statuses`) |
 | `UnclosedDepsError` | `setStatus(id, "queued")` or `QueueUpdate.queued` on a ticket with a dep that is not closed. Nothing is written. | `ticketId`, `unclosedDeps` (`{ id, status }`, `status` undefined for an unknown id) |
 | `QueueCycleError` | `QueueUpdate.queued` would put a ticket behind itself. | `ticketId`, `pathIds` |
-| `TicketConfigError` | A shared-store config is not a JSON object or holds a non-boolean flag (`forRepository`, `TicketsDirectory.resolve`). | `configPath` |
+| `TicketConfigError` | A config is not a JSON object, holds a key of the wrong type, or names a `tickets_repo` that is missing (`forRepository`, `TicketsDirectory.resolve`). | `configPath` |
 
 `MissingTicketIdError` and `MissingFrontmatterBlockError` share the abstract base
 `CorruptTicketFileError` — catch that to handle "this repo has a broken ticket file" as one case.
@@ -372,7 +374,7 @@ Reach for these when `TicketManager` is not enough:
 
 | Symbol | Use |
 |---|---|
-| `TicketsDirectory.resolve(cwd?)` | The CLI's directory resolution as data: `{ kind: "resolved", path, sharedStoreConfig? }` (`sharedStoreConfig`: the config file that chose `path`, absent when the git root did) or `{ kind: "no-git-repo" }` (no shared-store config and no git repo). |
+| `TicketsDirectory.resolve(cwd?)` | The CLI's directory resolution as data: `{ kind: "resolved", path, sharedStoreConfig?, redirect? }` (`sharedStoreConfig`: the config file that chose `path`, absent when the git root did; `redirect`: the config whose `tickets_repo` chose it) or `{ kind: "no-git-repo" }` (no shared-store config and no git repo). |
 | `TicketStore` | Discovery/load/save over one directory: `collectFiles`, `load`, `loadAll`, `loadRecent`, `save`, `appendTo`. `collectFiles` is the single source of truth for "what is a ticket file". |
 | `IdResolver` / `IdCandidate` / `IdResolution` | Id resolution as DATA (`resolved` / `not-found` / `ambiguous`) instead of thrown errors — useful for building your own message. |
 | `TicketId.generate()` | A fresh random `tid_<14 chars of [a-z0-9], at least one letter>_e` (no network). |
@@ -388,7 +390,10 @@ Reach for these when `TicketManager` is not enough:
 - **Raw values.** `priority`, `type` and `tags` are not validated or normalized — what you pass
   is what lands in the file.
 - **Writes are atomic per file** (write-then-rename), but there is **no cross-file locking**:
-  last write wins, exactly as with the CLI. `addNote` appends in place instead, so a symlinked
+  last write wins, exactly as with the CLI. In a store with `sync_ticket_changes`, `save` compares the
+  file with what this manager last read or wrote and throws `TicketChangedMeanwhileError` when it differs.
+  WARNING: it cannot tell that YOUR `Ticket` is older than the manager's last read (e.g. a `list()` since),
+  so `get` a ticket right before you change and `save` it. `addNote` appends in place instead, so a symlinked
   ticket file stays a symlink.
 - **LF only.** CRLF ticket files are unsupported and fail to load; see the error table.
 - **Ordering is contractual.** `list()` is byte-wise path order.

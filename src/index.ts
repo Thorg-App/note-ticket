@@ -43,7 +43,7 @@ export {
     type FrontmatterEntry,
     type FrontmatterJsonValue,
 } from "./core/frontmatter.js";
-export { TicketStore, TicketsDirectory, type TicketsDirResolution } from "./core/ticket-store.js";
+export { TicketChangedMeanwhileError, TicketStore, TicketsDirectory, type TicketsDirResolution } from "./core/ticket-store.js";
 export { TicketId, IdResolver, type IdCandidate, type IdResolution } from "./core/id.js";
 export {
     CounterTicketIdSource,
@@ -80,4 +80,4 @@ export {
     MissingTicketIdError,
 } from "./core/ticket-file-error.js";
 export { FileSystemError, type FileOperation } from "./core/file-system-error.js";
-export { TicketConfigError } from "./core/ticket-config.js";
+export { TicketConfigError, type TicketsRepoRedirect } from "./core/ticket-config.js";

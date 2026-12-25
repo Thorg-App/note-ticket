@@ -34,6 +34,9 @@ npm install note-ticket
 git clone <repo> && cd note-ticket && ln -s "$PWD/ticket" ~/.local/bin/ticket
 ```
 
+To share one tickets repo with your team: clone it, then `ticket use-repo <clone>`
+([docs/cli.md](docs/cli.md#one-tickets-repo-for-many-folders-tickets_repo)).
+
 npm is the only place this package is published; there is no Homebrew, AUR or other
 distro package.
 
