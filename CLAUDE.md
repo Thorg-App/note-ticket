@@ -124,18 +124,12 @@ Example:
 
 **`make package-smoke` (`scripts/package-smoke.sh`, also a CI step) is the guard on the COPIED-install shape**: it replays a copy into a read-only scratch prefix (prebuilt bundle, no `node_modules/`) and drives the tool through the installed symlink. WHY it exists separately from `make test`: every other gate drives a WRITABLE checkout, so none of them could catch an install that copies an incomplete tree — a launcher without its `src/` is dead on arrival, and that shipped once already. WHY a read-only prefix is the interesting case: the launcher cannot rebuild there (esbuild fails with `mkdir dist: permission denied`), so the bundle must be installed already built and `touch`ed last.
 
-**npm publishing is a local, manual step** (`scripts/publish-npm.sh`, token from `$NPM_PUBLISH_TOKEN`) and is deliberately NOT part of the tag-triggered release workflow — see `docs-internal/how-to-publish-to-npm.md`. It bumps the version itself (**patch by default**, `minor`/`major`/`<x.y.z>`/`--no-bump` override) and commits that bump BEFORE uploading, so every published tarball corresponds to a commit; a dry run and any pre-commit failure revert the bump. `./publish_to_npm_with_version_bump.sh` at the repo root is a thin forwarder to it — the visible entry point, zero logic of its own.
+**npm publishing is a local step, one command: `./release-public-to-npm.sh`** (forwards to `scripts/publish-npm.sh`; `--dry-run` rehearses). It is deliberately NOT part of the tag-triggered release workflow — see `docs-internal/how-to-publish-to-npm.md`. It runs from `master`, uses `$NPM_PUBLISH_TOKEN` or else the `npm login` of the user, bumps the version (**patch by default**, `minor`/`major`/`<x.y.z>`/`--no-bump`), dates the changelog section, commits BEFORE uploading, then tags and pushes. A dry run and any failure before the commit revert the bump.
 
 ### Release Flow
 
-1. Update CHANGELOG.md: change `## [Unreleased]` to version + date
-2. Commit and tag:
-   ```bash
-   git commit -am "release: v0.4.0"
-   git tag v0.4.0
-   git push && git push origin v0.4.0
-   ```
+`./release-public-to-npm.sh` does all of it: changelog heading, commit, npm publish, tag, push.
 
 ### CI Publishing
 
-The release workflow (`.github/workflows/release.yml`) creates the GitHub release with the changelog body — and nothing else. Publishing to npm stays local and manual (above).
+The release workflow (`.github/workflows/release.yml`) creates the GitHub release with the changelog body — and nothing else. Publishing to npm stays local (above).

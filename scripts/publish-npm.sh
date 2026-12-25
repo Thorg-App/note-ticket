@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Publish this package to npm using the NPM_PUBLISH_TOKEN environment variable.
+# Release this package: tests, version bump, npm publish, git tag, push.
+#
+# npm access: NPM_PUBLISH_TOKEN when it is set, else your own `npm login`.
 #
 # Usage:
 #   ./scripts/publish-npm.sh [--dry-run] [--no-bump] [patch|minor|major|<x.y.z>]
@@ -12,6 +14,8 @@
 #
 # The version bump is committed BEFORE the upload, so every published tarball
 # corresponds to a commit. A dry run reverts its own bump on every exit path.
+# With a bump, "## [Unreleased]" in CHANGELOG.md becomes the new version and date.
+# After the upload it tags the commit and pushes branch and tag to origin.
 #
 # The token is never written into the repo and never printed: it lands only in a
 # 0600 npmrc under a mktemp dir that is removed on every exit path.
@@ -21,8 +25,10 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REGISTRY_HOST="registry.npmjs.org"
 DEFAULT_BUMP="patch"
-# The files `npm version` rewrites; the only paths a bump may touch.
-VERSION_FILES=(package.json package-lock.json)
+RELEASE_BRANCH="master"
+# The only paths a bump may touch.
+VERSION_FILES=(package.json package-lock.json CHANGELOG.md)
+UNRELEASED_HEADING="## [Unreleased]"
 
 DRY_RUN=false
 BUMP="$DEFAULT_BUMP"
@@ -43,8 +49,6 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
-: "${NPM_PUBLISH_TOKEN:?NPM_PUBLISH_TOKEN is not set (npm automation token with publish rights)}"
-
 cd "$REPO_ROOT"
 
 # `npm publish` refuses a dirty-tree surprise less loudly than we want to: an accidental
@@ -53,6 +57,20 @@ cd "$REPO_ROOT"
 if [[ -n "$(git status --porcelain)" ]]; then
     echo "refusing to publish: working tree is dirty (commit or stash first)" >&2
     exit 1
+fi
+
+# A release that others cannot find in git is worse than a refused one.
+if [[ "$DRY_RUN" == false ]]; then
+    BRANCH="$(git symbolic-ref --quiet --short HEAD || true)"
+    if [[ "$BRANCH" != "$RELEASE_BRANCH" ]]; then
+        echo "refusing to publish: on [${BRANCH:-no branch}], releases are made from [$RELEASE_BRANCH]" >&2
+        exit 1
+    fi
+    git fetch --quiet origin "$RELEASE_BRANCH"
+    if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
+        echo "refusing to publish: origin has newer commits. Run: git pull" >&2
+        exit 1
+    fi
 fi
 
 NPMRC_DIR=""
@@ -74,6 +92,20 @@ package_field() { node -p "require('./package.json').$1"; }
 
 NAME="$(package_field name)"
 
+if [[ -n "${NPM_PUBLISH_TOKEN:-}" ]]; then
+    # NPM_CONFIG_USERCONFIG overrides ~/.npmrc for this process only, so the token never
+    # touches the repo, the developer's home config, or the process's argv.
+    NPMRC_DIR="$(mktemp -d)"
+    NPMRC="$NPMRC_DIR/npmrc"
+    (umask 077; printf '//%s/:_authToken=%s\n' "$REGISTRY_HOST" "$NPM_PUBLISH_TOKEN" > "$NPMRC")
+    export NPM_CONFIG_USERCONFIG="$NPMRC"
+fi
+# Before the gates: a missing login should not cost a minute of tests first.
+if [[ "$DRY_RUN" == false ]] && ! npm whoami >/dev/null 2>&1; then
+    echo "npm does not know you, or cannot be reached. Run: npm login   (then run this script again)" >&2
+    exit 1
+fi
+
 # The gates run BEFORE the bump: a broken bundle must fail HERE, not in a user's
 # install, and failing before the bump keeps the tree untouched in the common case.
 make typecheck
@@ -83,20 +115,20 @@ npm run --silent test
 
 if [[ -n "$BUMP" ]]; then
     VERSION_BEFORE_BUMP="$(package_field version)"
-    # --no-git-tag-version: the commit (and the tag, later, by hand) are ours to make.
+    # --no-git-tag-version: the commit and the tag are made below, around the upload.
     npm version "$BUMP" --no-git-tag-version >/dev/null
+    NEW_HEADING="## [$(package_field version)] - $(date +%F)"
+    # node, not sed: BSD and GNU sed differ on in-place edits and newlines.
+    node -e '
+        const fs = require("fs"), [from, to] = process.argv.slice(1);
+        const text = fs.readFileSync("CHANGELOG.md", "utf8");
+        if (text.includes(from)) fs.writeFileSync("CHANGELOG.md", text.replace(from, () => `${from}\n\n${to}`));
+    ' "$UNRELEASED_HEADING" "$NEW_HEADING"
     echo "Bumped ${NAME}: ${VERSION_BEFORE_BUMP} -> $(package_field version) (${BUMP})"
 fi
 
 VERSION="$(package_field version)"
 echo "Publishing ${NAME}@${VERSION} (dry-run=${DRY_RUN})"
-
-# NPM_CONFIG_USERCONFIG overrides ~/.npmrc for this process only, so the token never
-# touches the repo, the developer's home config, or the process's argv.
-NPMRC_DIR="$(mktemp -d)"
-NPMRC="$NPMRC_DIR/npmrc"
-(umask 077; printf '//%s/:_authToken=%s\n' "$REGISTRY_HOST" "$NPM_PUBLISH_TOKEN" > "$NPMRC")
-export NPM_CONFIG_USERCONFIG="$NPMRC"
 
 # prepack builds dist/ticket.mjs + dist-lib/, so `npm publish` is self-contained.
 if [[ "$DRY_RUN" == true ]]; then
@@ -105,14 +137,23 @@ if [[ "$DRY_RUN" == true ]]; then
     exit 0
 fi
 
-npm whoami >/dev/null   # fails fast and clearly on a bad/expired token
-
 if [[ -n "$VERSION_BEFORE_BUMP" ]]; then
     git commit --quiet -m "release: v${VERSION}" -- "${VERSION_FILES[@]}"
     BUMP_COMMITTED=true
     echo "Committed release: v${VERSION}"
 fi
 
-npm publish --access public
+if ! npm publish --access public; then
+    echo "npm refused the upload; nothing is published or pushed. Fix what npm names above, then run:" >&2
+    echo "  ./release-public-to-npm.sh --no-bump   # the version bump is committed already" >&2
+    exit 1
+fi
 echo "Published ${NAME}@${VERSION}"
-echo "Next: git tag v${VERSION} && git push && git push origin v${VERSION}"
+
+TAG="v${VERSION}"
+if ! { git tag "$TAG" && git push --quiet --atomic origin "HEAD:${RELEASE_BRANCH}" "refs/tags/${TAG}"; }; then
+    echo "${NAME}@${VERSION} IS on npm, but the git tag or push failed. Do not publish again. Run:" >&2
+    echo "  git tag ${TAG}; git push origin ${RELEASE_BRANCH} ${TAG}" >&2
+    exit 1
+fi
+echo "Pushed ${RELEASE_BRANCH} and ${TAG}. Done."

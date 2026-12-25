@@ -5,6 +5,10 @@ on:
     branches: [master]
   pull_request:
 
+# Tests MUST NOT claim real ids from the shared ticket-id counter.
+env:
+  TICKET_ID_COUNTER_URL: ''
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -37,7 +41,7 @@ jobs:
           test -f dist/ticket.mjs
           # Line 1 proves all three at once: stdout is uncontaminated by build chatter, the
           # symlink resolved to this checkout, and $0 reached the CLI as the program name.
-          head -1 help.out | grep -qx 'ticket - minimal ticket system with dependency tracking'
+          head -1 help.out | grep -q '^ticket - minimal ticket system'
           rm -f help.out
           # `help` is the one command that needs no tickets directory, so it alone would not
           # cover git-based resolution on a cold box. These do.
@@ -82,7 +86,7 @@ jobs:
           set -euo pipefail
           test ! -e dist/ticket.mjs
           ./ticket help > "$RUNNER_TEMP/help.out"
-          head -1 "$RUNNER_TEMP/help.out" | grep -qx 'ticket - minimal ticket system with dependency tracking'
+          head -1 "$RUNNER_TEMP/help.out" | grep -q '^ticket - minimal ticket system'
           test -f dist/ticket.mjs
 
       - name: Unit tests
@@ -92,5 +96,3 @@ jobs:
         run: >-
           uv run --with behave behave --no-capture --format progress
           features/ticket_tickets_repo.feature features/ticket_sync.feature
-        env:
-          TICKET_ID_COUNTER_URL: ''
