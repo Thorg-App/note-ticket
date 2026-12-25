@@ -101,8 +101,16 @@ if [[ -n "${NPM_PUBLISH_TOKEN:-}" ]]; then
     export NPM_CONFIG_USERCONFIG="$NPMRC"
 fi
 # Before the gates: a missing login should not cost a minute of tests first.
-if [[ "$DRY_RUN" == false ]] && ! npm whoami >/dev/null 2>&1; then
-    echo "npm does not know you, or cannot be reached. Run: npm login   (then run this script again)" >&2
+if [[ "$DRY_RUN" == false ]] && ! WHOAMI_ERROR="$(npm whoami 2>&1 >/dev/null)"; then
+    AUTH_SOURCE="your npm login"
+    FIX="Run: npm login"
+    if [[ -n "${NPM_PUBLISH_TOKEN:-}" ]]; then
+        AUTH_SOURCE="NPM_PUBLISH_TOKEN (it replaces your npm login)"
+        FIX="Run: unset NPM_PUBLISH_TOKEN"
+    fi
+    echo "npm whoami failed, using ${AUTH_SOURCE}. npm says:" >&2
+    echo "$WHOAMI_ERROR" >&2
+    echo "${FIX}   (then run this script again)" >&2
     exit 1
 fi
 
