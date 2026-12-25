@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-25
+
 ### Added
 - One tickets repo for many folders: `ticket use-repo <dir>` writes `tickets_repo` to `~/.config/ticket/ticket_config.json`, and `ticket` then works from any folder. The same key in a folder's `ticket_config.json` sends that folder and all below it there. Order: folder config, global config, git root. A repo that is missing is an error. `created_from_dir` and `promote`'s `<repo dir>:<sha>` stay relative to the redirecting folder; with the global config `created_from_dir` is `<repo folder name>/<path in it>`. Library: `forRepository` resolves the same store; `TicketsDirectory.resolve()` reports `redirect`.
 - `ticket sync`: commits changed ticket files, fetches, merges and pushes. `"sync_ticket_changes": true` in the store rules also runs it in the background after a change, and when the last sync is older than 2 minutes. A failure never affects the command; the next one warns with the reason and the fix. Needs git 2.38. In such a store a command never saves over an edit that arrived after it read the ticket: it fails (exit 1), run it again. Library: `TicketChangedMeanwhileError`.
