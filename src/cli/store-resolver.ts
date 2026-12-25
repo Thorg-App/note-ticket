@@ -4,20 +4,28 @@ import { CliError } from "./cli-error.js";
 /** Stderr wording of bash `init_tickets_dir`, which several BDD scenarios assert. */
 const NO_GIT_REPO_MESSAGE = "not inside a git repository";
 const NO_GIT_REPO_HINT = "Run inside a git repo";
+const NO_TICKETS_YET_HINT = "The tickets repo has no tickets yet: `ticket sync` brings in the others', `ticket create` makes the first";
 
 /**
  * Opens the tickets directory (where it is: `TicketsDirectory`), mirroring bash
  * `init_tickets_dir`: the directory must
  * already exist for every command except `create`, which is the only entry in bash's
- * `WRITE_COMMANDS` and therefore the only one allowed to bring it into being.
+ * `WRITE_COMMANDS`, and `sync` in a tickets repo (no bash original).
  */
 export class StoreResolver {
+    private openedStore: TicketStore | undefined;
+
+    /** The store the command opened, `undefined` before that. */
+    get opened(): TicketStore | undefined {
+        return this.openedStore;
+    }
+
     /**
      * @throws CliError when there is no repo to read, or no tickets directory in it.
-     * @throws TicketConfigError / FileSystemError for a broken shared-store config (`main.ts` renders both).
+     * @throws TicketConfigError / FileSystemError for a broken config or a missing tickets repo (`main.ts` renders both).
      */
-    static forReadCommand(): TicketStore {
-        return StoreResolver.existingStore();
+    forReadCommand(): TicketStore {
+        return this.existingStore();
     }
 
     /**
@@ -30,38 +38,56 @@ export class StoreResolver {
      *
      * @throws CliError when there is no repo, or no tickets directory in it.
      */
-    static forWriteCommand(): TicketStore {
-        return StoreResolver.existingStore();
+    forWriteCommand(): TicketStore {
+        return this.existingStore();
     }
 
     /**
-     * `create`, the ONLY command that may create the tickets directory (bash `ensure_dir`).
+     * `sync`. In a tickets repo it may create the tickets directory. WHY: git keeps no empty directory,
+     * so a clone made before the first ticket has none, and only a sync can bring the tickets in.
+     *
+     * @throws CliError when there is no repo, or no tickets directory in one that no `tickets_repo` names.
+     */
+    forSyncCommand(): TicketStore {
+        const store = StoreResolver.store();
+        return store.isInTicketsRepo ? this.openCreating(store) : this.existingStore();
+    }
+
+    /**
+     * `create`: may create the tickets directory (bash `ensure_dir`).
      *
      * Bash calls `ensure_dir` BEFORE parsing arguments, so even a rejected `create` leaves
      * the directory behind; keeping the mkdir in the resolver reproduces that ordering.
      *
      * @throws CliError when there is no repo to create it in.
      */
-    static forCreateCommand(): TicketStore {
-        const store = new TicketStore(StoreResolver.ticketsDir());
+    forCreateCommand(): TicketStore {
+        return this.openCreating(StoreResolver.store());
+    }
+
+    private openCreating(store: TicketStore): TicketStore {
         store.ensureDir();
+        this.openedStore = store;
         return store;
     }
 
-    private static existingStore(): TicketStore {
-        const ticketsDir = StoreResolver.ticketsDir();
-        const store = new TicketStore(ticketsDir);
+    private existingStore(): TicketStore {
+        const store = StoreResolver.store();
         if (!store.exists()) {
-            throw new CliError(`tickets directory '${ticketsDir}' does not exist`);
+            throw new CliError(
+                `tickets directory '${store.ticketsDir}' does not exist`,
+                store.isInTicketsRepo ? [NO_TICKETS_YET_HINT] : [],
+            );
         }
+        this.openedStore = store;
         return store;
     }
 
-    private static ticketsDir(): string {
+    private static store(): TicketStore {
         const resolution = TicketsDirectory.resolve();
         if (resolution.kind === "no-git-repo") {
             throw new CliError(NO_GIT_REPO_MESSAGE, [NO_GIT_REPO_HINT]);
         }
-        return resolution.path;
+        return TicketStore.at(resolution);
     }
 }

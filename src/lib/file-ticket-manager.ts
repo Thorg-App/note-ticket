@@ -7,7 +7,6 @@
 import { resolve } from "node:path";
 
 import { type Clock, SystemClock } from "../core/clock.js";
-import { CreatedFromDir } from "../core/created-from-dir.js";
 import { EpicAutoClose } from "../core/epic-auto-close.js";
 import { Git } from "../core/git.js";
 import { type IdResolution, IdResolver } from "../core/id.js";
@@ -79,11 +78,10 @@ export class FileTicketManager implements TicketManager {
 
     /**
      * A manager over the directory the CLI would use from `cwd` (`TicketsDirectory.resolve`):
-     * `<dir>/_tickets` for the topmost ancestor with the shared-store config, else
-     * `<git-repo-root>/_tickets`. `create` records `cwd` as `created_from_dir`, as the CLI does.
+     * the topmost folder config, else the global config, else `<git-repo-root>/_tickets`. `create` records `cwd` as `created_from_dir`, as the CLI does.
      *
-     * @throws Error when no shared-store config applies and `cwd` is not inside a git repository.
-     * @throws TicketConfigError / FileSystemError for a shared-store config that cannot be read or understood.
+     * @throws Error when no config applies and `cwd` is not inside a git repository.
+     * @throws TicketConfigError / FileSystemError for a config that cannot be read or understood, or that names a missing tickets repo.
      */
     static forRepository(cwd: string = process.cwd(), options: FileTicketManagerOptions = {}): FileTicketManager {
         const resolution = TicketsDirectory.resolve(cwd);
@@ -91,7 +89,7 @@ export class FileTicketManager implements TicketManager {
             throw new Error(`'${cwd}' is not inside a git repository`);
         }
         // WHY resolved now: a relative `cwd` must not be re-read against a later `process.chdir`.
-        return new FileTicketManager(new TicketStore(resolution.path), options, resolve(cwd));
+        return new FileTicketManager(TicketStore.at(resolution), options, resolve(cwd));
     }
 
     get ticketsDir(): string {
@@ -117,14 +115,13 @@ export class FileTicketManager implements TicketManager {
             now: this.clock.nowIso(),
             parentId,
             assignee: options.assignee ?? this.defaultAssignee(),
-            createdFromDir:
-                this.createdFromCwd === undefined ? "" : CreatedFromDir.of(this.store.storeRoot, this.createdFromCwd),
+            createdFromDir: this.createdFromCwd === undefined ? "" : this.store.createdFromDir(this.createdFromCwd),
         };
         this.store.ensureDir();
         const title = NewTicketDocument.titleOf(options);
         const filename = Slug.uniqueFilename(title, (candidate) => this.store.topLevelFileExists(candidate));
         const ticket = new Ticket(this.store.pathForNewTicket(filename), NewTicketDocument.of(options, facts));
-        this.store.save(ticket);
+        this.store.saveNew(ticket);
         return ticket;
     }
 

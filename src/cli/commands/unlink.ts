@@ -30,11 +30,13 @@ export class UnlinkCommand {
             process.stdout.write(`${NOT_FOUND}${LINE_SEPARATOR}`);
             return ExitCode.FAILURE;
         }
-        store.save(updatedSubject);
+        // WHY the subject last: it decides whether the link exists, so when a save fails, running
+        // the command again completes it.
         const updatedTarget = TicketRelation.LINK.withRemoved(target, subject.id);
         if (updatedTarget !== undefined) {
             store.save(updatedTarget);
         }
+        store.save(updatedSubject);
         process.stdout.write(`Removed link: ${subject.id} <-> ${target.id}${LINE_SEPARATOR}`);
         return ExitCode.SUCCESS;
     }

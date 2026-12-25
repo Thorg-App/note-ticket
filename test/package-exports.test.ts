@@ -80,6 +80,7 @@ const EXPORTED_VALUES = [
     "MissingFrontmatterBlockError",
     "MissingTicketIdError",
     "FileSystemError",
+    "TicketChangedMeanwhileError",
     "TicketConfigError",
 ] as const;
 

@@ -17,10 +17,12 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+import { CreatedFromDir } from "./created-from-dir.js";
 import { FileSystemError } from "./file-system-error.js";
 import { Git } from "./git.js";
 import { Ticket } from "./ticket.js";
-import { TICKET_CONFIG_RELATIVE_PATH, TicketConfig } from "./ticket-config.js";
+import { TicketConfig, type TicketsRepoRedirect } from "./ticket-config.js";
+import { TicketStoreRules } from "./ticket-store-rules.js";
 import { MissingFrontmatterBlockError, MissingTicketIdError } from "./ticket-file-error.js";
 
 const TICKETS_DIR_NAME = "_tickets";
@@ -36,15 +38,20 @@ export type TicketsDirResolution =
           readonly path: string;
           /** The shared-store config file that chose `path`; absent when the git root did. */
           readonly sharedStoreConfig?: string;
+          /** The config that sent the caller to a tickets repo (`tickets_repo`); absent when none did. */
+          readonly redirect?: TicketsRepoRedirect;
       }
     | { readonly kind: "no-git-repo" };
 
 /**
  * Resolves the tickets directory, so commands work from any subdirectory:
  *
- * 1. `<dir>/_tickets` for the TOPMOST ancestor `<dir>` (`cwd` included) whose shared-store
- *    config sets the flag — see `TicketConfig`. No git repo is needed then: the config decides.
- * 2. Otherwise `<git-repo-root>/_tickets`.
+ * 1. What the config of the TOPMOST ancestor (`cwd` included) says — see `TicketConfig`:
+ *    its own `_tickets`, or the one of the tickets repo it names.
+ * 2. Otherwise the `_tickets` of the tickets repo the user's global config names.
+ * 3. Otherwise `<git-repo-root>/_tickets`.
+ *
+ * For 1 and 2 `cwd` need not be in a git repo: the config decides.
  *
  * WHY-NOT an env override: one tree means one ticket store. A `TICKETS_DIR` variable
  * existed and was removed — an exported override silently redirected every command in
@@ -58,13 +65,16 @@ export class TicketsDirectory {
      *   or understood — never silently skipped, see `TicketConfig`.
      */
     static resolve(cwd: string = process.cwd()): TicketsDirResolution {
-        const sharedStoreRoot = TicketConfig.sharedStoreRoot(cwd);
-        if (sharedStoreRoot !== undefined) {
+        const choice = TicketConfig.storeChoice(cwd);
+        if (choice?.kind === "shared-store") {
             return {
                 kind: "resolved",
-                path: join(sharedStoreRoot, TICKETS_DIR_NAME),
-                sharedStoreConfig: join(sharedStoreRoot, TICKET_CONFIG_RELATIVE_PATH),
+                path: join(choice.folder, TICKETS_DIR_NAME),
+                sharedStoreConfig: choice.configPath,
             };
+        }
+        if (choice?.kind === "tickets-repo") {
+            return { kind: "resolved", path: join(choice.repo, TICKETS_DIR_NAME), redirect: choice.redirect };
         }
         const repoRoot = Git.repoRoot(cwd);
         if (repoRoot === undefined) {
@@ -87,6 +97,21 @@ class PathOrder {
     }
 }
 
+/** The ticket was changed, moved or deleted after this store read it; saving would undo that. It is not written. */
+export class TicketChangedMeanwhileError extends Error {
+    constructor(
+        readonly ticketId: string,
+        readonly path: string,
+    ) {
+        super(
+            `ticket ${ticketId} was changed, moved or deleted after it was read, e.g. by a sync, ` +
+                `so the change to it was not saved (${path})`,
+        );
+        // WHY spelled out rather than `new.target.name`: the bundler renames classes.
+        this.name = "TicketChangedMeanwhileError";
+    }
+}
+
 /** A ticket file with its modification time, the pair `loadRecent` orders by. */
 interface TimestampedFile {
     readonly path: string;
@@ -103,11 +128,53 @@ interface TimestampedFile {
  * path order.
  */
 export class TicketStore {
-    constructor(readonly ticketsDir: string) {}
+    private changed = false;
+    /** Path -> the text this object last read from or wrote to it; what `save` expects to replace. */
+    private readonly knownTexts = new Map<string, string>();
 
-    /** The directory holding the tickets directory (for a resolved store: the shared-store config's directory or the git root). */
+    /** @param redirect the config that sent the caller to this store; `undefined` when none did. */
+    constructor(
+        readonly ticketsDir: string,
+        private readonly redirect?: TicketsRepoRedirect,
+    ) {}
+
+    static at(resolution: Extract<TicketsDirResolution, { kind: "resolved" }>): TicketStore {
+        return new TicketStore(resolution.path, resolution.redirect);
+    }
+
+    /** The directory holding the tickets directory (for a resolved store: the shared-store config's directory, the tickets repo or the git root). */
     get storeRoot(): string {
         return dirname(resolve(this.ticketsDir));
+    }
+
+    /**
+     * What the repo dirs in recorded commit entries (`promote`) are relative to. WHY not always
+     * the store root: a folder that redirects to a tickets repo holds the code repos, that repo does not.
+     */
+    get commitEntriesRoot(): string {
+        return this.redirect?.scope === "folder" ? this.redirect.folder : this.storeRoot;
+    }
+
+    /** The `created_from_dir` of a ticket created from `cwd`; `""` writes no such line. */
+    createdFromDir(cwd: string): string {
+        return this.redirect?.scope === "global"
+            ? CreatedFromDir.inGitRepo(cwd)
+            : CreatedFromDir.of(this.commitEntriesRoot, cwd);
+    }
+
+    /** Whether a `tickets_repo` config chose this store. */
+    get isInTicketsRepo(): boolean {
+        return this.redirect !== undefined;
+    }
+
+    /** Whether this object wrote a ticket, or was told that one was written (`recordChange`). */
+    get hasChanges(): boolean {
+        return this.changed;
+    }
+
+    /** A ticket file was changed by something else, e.g. the user's editor. */
+    recordChange(): void {
+        this.changed = true;
     }
 
     exists(): boolean {
@@ -133,6 +200,12 @@ export class TicketStore {
     /** Throws a `CorruptTicketFileError` for a file that is not a ticket — see that class. */
     load(path: string): Ticket {
         const text = FileSystemError.guarding("read", path, () => readFileSync(path, FILE_ENCODING));
+        this.knownTexts.set(path, text);
+        return TicketStore.parsed(path, text);
+    }
+
+    /** `load` for text that is already read; `path` names it in the error. */
+    static parsed(path: string, text: string): Ticket {
         const ticket = Ticket.parse(path, text);
         // Order matters: no block at all is a DIFFERENT failure from a block without an
         // `id`, and only the second may name the `id` field.
@@ -213,8 +286,13 @@ export class TicketStore {
      * command takes.
      * WHY the temp name does not end in `.md`: a leftover temp file from a crash would
      * otherwise be enumerated as a ticket by `collectFiles`.
+     *
+     * @throws TicketChangedMeanwhileError in a store with `sync_ticket_changes`, when the file is
+     *   no longer what this object read: a sync writes other people's edits into it at any moment,
+     *   and the next sync would share their loss. Between this check and the rename a tiny gap stays.
      */
     save(ticket: Ticket): void {
+        this.refuseIfChangedMeanwhile(ticket);
         const tempPath = `${ticket.path}${TEMP_FILE_SUFFIX}.${process.pid}`;
         // The reported path is the TICKET's, not the scratch file's: the scratch name is an
         // implementation detail of this method and means nothing to whoever has to fix the
@@ -228,6 +306,33 @@ export class TicketStore {
                 throw error;
             }
         });
+        this.knownTexts.set(ticket.path, ticket.text());
+        this.recordChange();
+    }
+
+    /** `save` for a ticket that replaces no file, also when this object once read one with that name. */
+    saveNew(ticket: Ticket): void {
+        this.knownTexts.delete(ticket.path);
+        this.save(ticket);
+    }
+
+    private refuseIfChangedMeanwhile(ticket: Ticket): void {
+        const known = this.knownTexts.get(ticket.path);
+        if (known === undefined || known === TicketStore.textOrUndefined(ticket.path)) {
+            return;
+        }
+        // Read last: only a file that did change needs the rule.
+        if (TicketStoreRules.forStoreRoot(this.storeRoot).syncTicketChanges) {
+            throw new TicketChangedMeanwhileError(ticket.id, ticket.path);
+        }
+    }
+
+    private static textOrUndefined(path: string): string | undefined {
+        try {
+            return readFileSync(path, FILE_ENCODING);
+        } catch {
+            return undefined;
+        }
     }
 
     /**
@@ -247,6 +352,7 @@ export class TicketStore {
         FileSystemError.guarding("append to", ticket.path, () => {
             appendFileSync(ticket.path, text, FILE_ENCODING);
         });
+        this.recordChange();
     }
 
     /**
@@ -304,6 +410,12 @@ export class TicketStore {
                 files.push(path);
             }
         }
+    }
+
+    /** Whether a path below a tickets directory names a ticket file: `collectFiles`' rule, without the file system. */
+    static isTicketPath(pathInTicketsDir: string): boolean {
+        const folders = pathInTicketsDir.split("/").slice(0, -1);
+        return pathInTicketsDir.endsWith(TICKET_FILE_EXTENSION) && !folders.some((name) => name.startsWith("."));
     }
 
     /** Symlinks are followed; dangling ones answer false rather than throwing. */

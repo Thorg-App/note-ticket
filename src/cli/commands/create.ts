@@ -1,4 +1,3 @@
-import { CreatedFromDir } from "../../core/created-from-dir.js";
 import {
     type CreateOptions,
     CreateOptionsDefaults,
@@ -125,12 +124,12 @@ export class CreateCommand {
             now: environment.clock.nowIso(),
             parentId,
             assignee: options.assignee ?? (rules.defaultAssigneeFromGit ? environment.defaultAssignee() : NO_ASSIGNEE),
-            createdFromDir: CreatedFromDir.of(store.storeRoot, environment.workingDirectory()),
+            createdFromDir: store.createdFromDir(environment.workingDirectory()),
         };
         const title = NewTicketDocument.titleOf(options);
         const filename = Slug.uniqueFilename(title, (candidate) => store.topLevelFileExists(candidate));
         const ticket = new Ticket(store.pathForNewTicket(filename), NewTicketDocument.of(options, facts));
-        store.save(ticket);
+        store.saveNew(ticket);
         process.stdout.write(`${ticket.toJsonText()}${LINE_SEPARATOR}`);
         return TicketChangeCommit.after(rules, ticket, CREATE_ACTION, environment);
     }

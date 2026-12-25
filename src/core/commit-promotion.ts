@@ -1,7 +1,7 @@
 /**
  * Whether a ticket's recorded commits have all landed in a ref — the check behind
  * `promote`. A ticket records them in a frontmatter field the caller names (no field name is
- * built in), one entry per commit: `<repo dir relative to the store root>:<sha>`, e.g.
+ * built in), one entry per commit: `<repo dir relative to `TicketStore.commitEntriesRoot`>:<sha>`, e.g.
  * `[app:1a2b3c4, docs:5d6e7f8]` (or the same as a YAML block list) or a single scalar `app:1a2b3c4`.
  */
 
@@ -44,12 +44,12 @@ export type CommitPromotionVerdict =
 
 export class CommitPromotion {
     /**
-     * @param storeRoot the directory holding `_tickets`; entry repo dirs are relative to it.
+     * @param entriesRoot the directory the entry repo dirs are relative to (`TicketStore.commitEntriesRoot`).
      * @param commitsField the frontmatter key holding the entries (need not be a declared field).
      * @param intoRef the ref every entry must be an ancestor of, resolved in each entry's repo.
      */
     constructor(
-        private readonly storeRoot: string,
+        private readonly entriesRoot: string,
         private readonly commitsField: string,
         private readonly intoRef: string,
         private readonly probe: CommitAncestryProbe,
@@ -87,6 +87,6 @@ export class CommitPromotion {
         if (separator < 0 || repoDir === "" || !SHA_PATTERN.test(sha)) {
             return "malformed-entry";
         }
-        return this.probe(join(this.storeRoot, repoDir), sha, this.intoRef);
+        return this.probe(join(this.entriesRoot, repoDir), sha, this.intoRef);
     }
 }

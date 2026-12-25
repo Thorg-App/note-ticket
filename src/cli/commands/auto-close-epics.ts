@@ -30,15 +30,13 @@ export class AutoCloseEpicsCommand {
         const closed = EpicAutoClose.closedEpics(store.loadAll(), environment.clock.nowIso(), doneStatuses);
         for (const epic of closed) {
             store.save(epic);
+            // At once, not after the loop: when a later save fails, the closed ones must still be named.
+            // `close`'s wording, so the two read alike.
+            process.stdout.write(`Updated ${epic.id} -> ${TICKET_STATUS_CLOSED}${LINE_SEPARATOR}`);
         }
-        process.stdout.write(AutoCloseEpicsCommand.report(closed.map((epic) => epic.id)));
+        if (closed.length === 0) {
+            process.stdout.write(`${NOTHING_TO_CLOSE}${LINE_SEPARATOR}`);
+        }
         return ExitCode.SUCCESS;
-    }
-
-    /** One `Updated <id> -> closed` line per epic — `close`'s wording, so the two read alike. */
-    private static report(ids: readonly string[]): string {
-        const lines =
-            ids.length === 0 ? [NOTHING_TO_CLOSE] : ids.map((id) => `Updated ${id} -> ${TICKET_STATUS_CLOSED}`);
-        return lines.map((line) => `${line}${LINE_SEPARATOR}`).join("");
     }
 }

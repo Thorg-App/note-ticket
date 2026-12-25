@@ -22,6 +22,8 @@ export const DEFAULT_ASSIGNEE_FROM_GIT_KEY = "default_assignee_from_git";
 export const TAGS_REQUIRED_KEY = "tags_required";
 /** Config key: `true` commits each ticket change made by `create`, `set` and the status commands. */
 export const COMMIT_TICKET_CHANGES_KEY = "commit_ticket_changes";
+/** Config key: `true` shares ticket changes through git by itself, in the background (`TicketSync`). */
+export const SYNC_TICKET_CHANGES_KEY = "sync_ticket_changes";
 /** Config key: custom statuses that count as closed (`DoneStatuses`). */
 export const DONE_STATUSES_KEY = "done_statuses";
 /** Config key: custom statuses that count as closed only for a dependent with the same leader. Replaces the default. */
@@ -106,7 +108,7 @@ export interface MissingCreateValue {
  */
 export class TicketStoreRules {
     /** A store without a config, or with a config that sets none of the rule keys. */
-    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, DoneStatuses.DEFAULT, [], "", undefined);
+    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, false, DoneStatuses.DEFAULT, [], "", undefined);
 
     private constructor(
         /** The config these rules came from; `undefined` for `NONE`. */
@@ -116,6 +118,7 @@ export class TicketStoreRules {
         readonly defaultAssigneeFromGit: boolean,
         readonly tagsRequired: boolean,
         readonly commitTicketChanges: boolean,
+        readonly syncTicketChanges: boolean,
         readonly doneStatuses: DoneStatuses,
         /** Tickets carrying any of these tags MUST NOT be set to plain `closed`. */
         readonly plainCloseRefusedForTags: readonly string[],
@@ -146,6 +149,7 @@ export class TicketStoreRules {
             TicketStoreRules.booleanOf(configPath, config, DEFAULT_ASSIGNEE_FROM_GIT_KEY, true),
             TicketStoreRules.booleanOf(configPath, config, TAGS_REQUIRED_KEY, false),
             TicketStoreRules.booleanOf(configPath, config, COMMIT_TICKET_CHANGES_KEY, false),
+            TicketStoreRules.booleanOf(configPath, config, SYNC_TICKET_CHANGES_KEY, false),
             TicketStoreRules.doneStatusesOf(configPath, config),
             TicketStoreRules.refusedTagsOf(configPath, config[PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY]),
             TicketStoreRules.hintOf(configPath, config[PLAIN_CLOSE_HINT_KEY]),
@@ -164,6 +168,7 @@ export class TicketStoreRules {
             !this.defaultAssigneeFromGit ||
             this.tagsRequired ||
             this.commitTicketChanges ||
+            this.syncTicketChanges ||
             this.doneStatuses.custom.length > 0 ||
             !isDeepStrictEqual(this.doneStatuses.forSameLeader, DoneStatuses.DEFAULT.forSameLeader) ||
             this.plainCloseRefusedForTags.length > 0 ||

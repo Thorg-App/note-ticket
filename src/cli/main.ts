@@ -2,8 +2,9 @@ import { FileSystemError } from "../core/file-system-error.js";
 import { QueueCycleError, UnclosedDepsError } from "../core/queue-update.js";
 import { TicketConfigError } from "../core/ticket-config.js";
 import { CorruptTicketFileError } from "../core/ticket-file-error.js";
-import type { TicketStore } from "../core/ticket-store.js";
+import { TicketChangedMeanwhileError, type TicketStore } from "../core/ticket-store.js";
 import { TicketStoreRules } from "../core/ticket-store-rules.js";
+import { BackgroundSync } from "./background-sync.js";
 import { BrokenPipe } from "./broken-pipe.js";
 import { CliError } from "./cli-error.js";
 import { CommandEnvironment } from "./command-environment.js";
@@ -29,12 +30,16 @@ import { ReadyCommand } from "./commands/ready.js";
 import { SetCommand } from "./commands/set.js";
 import { ShowCommand } from "./commands/show.js";
 import { STATUS_WRAPPERS, StatusCommand, type StatusWrapper } from "./commands/status.js";
+import { SyncCommand } from "./commands/sync.js";
 import { UndepCommand } from "./commands/undep.js";
 import { UnlinkCommand } from "./commands/unlink.js";
+import { UseRepoCommand } from "./commands/use-repo.js";
 import { ExitCode } from "./exit-codes.js";
 import { ListOptions } from "./list-options.js";
 import { StoreResolver } from "./store-resolver.js";
 import { TicketsDirDescription } from "./tickets-dir-description.js";
+
+const SYNC_COMMAND = "sync";
 
 /** How a read command turns an open tickets directory into printable output. */
 type ReadCommandBody = (store: TicketStore, options: ListOptions, rules: TicketStoreRules) => string;
@@ -47,8 +52,17 @@ class Cli {
     static run(argv: string[]): number {
         const command = argv[0] ?? "help";
         const args = argv.slice(1);
+        const stores = new StoreResolver();
+        const exitCode = Cli.exitCodeOf(command, args, stores);
+        if (command !== SYNC_COMMAND) {
+            BackgroundSync.after(stores.opened);
+        }
+        return exitCode;
+    }
+
+    private static exitCodeOf(command: string, args: readonly string[], stores: StoreResolver): number {
         try {
-            return Cli.dispatch(command, args, CommandEnvironment.forProcess());
+            return Cli.dispatch(command, args, CommandEnvironment.forProcess(), stores);
         } catch (error) {
             const failure = Cli.userFacingFailure(error);
             if (failure === undefined) {
@@ -63,6 +77,7 @@ class Cli {
         command: string,
         args: readonly string[],
         environment: CommandEnvironment,
+        stores: StoreResolver,
     ): number {
         switch (command) {
             case "help":
@@ -77,80 +92,84 @@ class Cli {
                 return ExitCode.SUCCESS;
             case "ls":
             case "list":
-                return Cli.read(args, (store, options) => LsCommand.render(store.loadAll(), options));
+                return Cli.read(stores, args, (store, options) => LsCommand.render(store.loadAll(), options));
             case "ready":
-                return Cli.read(args, (store, options, rules) =>
+                return Cli.read(stores, args, (store, options, rules) =>
                     ReadyCommand.render(store.loadAll(), options, rules.doneStatuses),
                 );
             case "blocked":
-                return Cli.read(args, (store, options, rules) =>
+                return Cli.read(stores, args, (store, options, rules) =>
                     BlockedCommand.render(store.loadAll(), options, rules.doneStatuses),
                 );
             case "next":
-                return Cli.read(args, (store, options, rules) =>
+                return Cli.read(stores, args, (store, options, rules) =>
                     NextCommand.render(store.loadAll(), options, rules.doneStatuses),
                 );
             case "queued":
-                return Cli.read(args, (store, options, rules) =>
+                return Cli.read(stores, args, (store, options, rules) =>
                     QueuedCommand.render(store.loadAll(), options, rules.doneStatuses, environment.programName),
                 );
             case "check":
-                return Cli.read(args, (store, options, rules) => CheckCommand.render(store.loadAll(), options, rules));
+                return Cli.read(stores, args, (store, options, rules) => CheckCommand.render(store.loadAll(), options, rules));
             case "board":
                 // Not Cli.read: it refuses the arguments the listing commands skip.
-                return Cli.board(args, environment);
+                return Cli.board(stores, args, environment);
             case "closed":
                 // The store, not loadAll(): `closed` orders by file mtime and reads only the
                 // most recently modified files.
-                return Cli.read(args, (store, options, rules) => ClosedCommand.render(store, options, rules.doneStatuses));
+                return Cli.read(stores, args, (store, options, rules) => ClosedCommand.render(store, options, rules.doneStatuses));
             case "query":
                 // Not Cli.read: `query` may hand its output to jq and exit with jq's code,
                 // so it owns its own writing.
-                return QueryCommand.run(StoreResolver.forReadCommand(), args);
+                return QueryCommand.run(stores.forReadCommand(), args);
             // One resolution serves all three `dep` forms: `dep <id> <dep-id>` writes while
             // `tree`/`cycle` only read, but bash applies the identical rule to every form.
             case "dep":
-                return DepCommand.run(StoreResolver.forWriteCommand(), args, environment);
+                return DepCommand.run(stores.forWriteCommand(), args, environment);
             // Write commands. `create` is the only one allowed to create the tickets
             // directory (bash WRITE_COMMANDS); the rest require an existing one.
             case "create":
-                return CreateCommand.run(StoreResolver.forCreateCommand(), args, environment);
+                return CreateCommand.run(stores.forCreateCommand(), args, environment);
             case "status":
-                return StatusCommand.run(StoreResolver.forWriteCommand(), args, environment);
+                return StatusCommand.run(stores.forWriteCommand(), args, environment);
             case "start":
-                return Cli.setStatus(args, environment, STATUS_WRAPPERS.start);
+                return Cli.setStatus(stores, args, environment, STATUS_WRAPPERS.start);
             case "close":
-                return Cli.setStatus(args, environment, STATUS_WRAPPERS.close);
+                return Cli.setStatus(stores, args, environment, STATUS_WRAPPERS.close);
             case "reopen":
-                return Cli.setStatus(args, environment, STATUS_WRAPPERS.reopen);
+                return Cli.setStatus(stores, args, environment, STATUS_WRAPPERS.reopen);
             case "queue":
-                return QueueCommand.run(StoreResolver.forWriteCommand(), args, environment);
+                return QueueCommand.run(stores.forWriteCommand(), args, environment);
             case "promote":
-                return PromoteCommand.run(StoreResolver.forWriteCommand(), args, environment);
+                return PromoteCommand.run(stores.forWriteCommand(), args, environment);
             case "profile":
-                return ProfileCommand.run(StoreResolver.forWriteCommand(), args, environment);
+                return ProfileCommand.run(stores.forWriteCommand(), args, environment);
             case "set":
-                return SetCommand.run(StoreResolver.forWriteCommand(), args, environment);
+                return SetCommand.run(stores.forWriteCommand(), args, environment);
             // No arguments: the whole tickets directory is the subject. Extra words are
             // ignored, as every other command here ignores what it does not recognise.
             case "auto-close-epics":
-                return AutoCloseEpicsCommand.run(StoreResolver.forWriteCommand(), environment);
+                return AutoCloseEpicsCommand.run(stores.forWriteCommand(), environment);
             case "undep":
-                return UndepCommand.run(StoreResolver.forWriteCommand(), args);
+                return UndepCommand.run(stores.forWriteCommand(), args);
             case "link":
-                return LinkCommand.run(StoreResolver.forWriteCommand(), args);
+                return LinkCommand.run(stores.forWriteCommand(), args);
             case "unlink":
-                return UnlinkCommand.run(StoreResolver.forWriteCommand(), args);
+                return UnlinkCommand.run(stores.forWriteCommand(), args);
             case "add-note":
-                return AddNoteCommand.run(StoreResolver.forWriteCommand(), args, environment);
+                return AddNoteCommand.run(stores.forWriteCommand(), args, environment);
             case "edit":
                 // A write command by intent: it hands the file to an editor, and bash required
                 // an existing tickets directory for it like every non-`create` command.
-                return EditCommand.run(StoreResolver.forWriteCommand(), args, environment);
+                return EditCommand.run(stores.forWriteCommand(), args, environment);
             case "show":
                 // Not Cli.read: `show` takes an id rather than list filters, and may hand its
                 // output to a pager and exit with the pager's code.
-                return ShowCommand.run(StoreResolver.forReadCommand(), args);
+                return ShowCommand.run(stores.forReadCommand(), args);
+            case SYNC_COMMAND:
+                return SyncCommand.run(stores, args, environment);
+            case "use-repo":
+                return UseRepoCommand.run(args, environment);
             default:
                 process.stderr.write(`Unknown command: ${command}\n`);
                 process.stderr.write(Cli.shortHelp(environment));
@@ -162,15 +181,15 @@ class Cli {
      * The shape every read command shares: open an EXISTING tickets directory, then print
      * what the command renders. An existing-but-empty directory prints nothing and succeeds.
      */
-    private static read(args: readonly string[], body: ReadCommandBody): number {
-        const store = StoreResolver.forReadCommand();
+    private static read(stores: StoreResolver, args: readonly string[], body: ReadCommandBody): number {
+        const store = stores.forReadCommand();
         const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
         process.stdout.write(body(store, ListOptions.parse(args, rules.declaredFieldNames), rules));
         return ExitCode.SUCCESS;
     }
 
-    private static board(args: readonly string[], environment: CommandEnvironment): number {
-        const store = StoreResolver.forReadCommand();
+    private static board(stores: StoreResolver, args: readonly string[], environment: CommandEnvironment): number {
+        const store = stores.forReadCommand();
         const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
         process.stdout.write(BoardCommand.render(store, args, rules, environment));
         return ExitCode.SUCCESS;
@@ -185,11 +204,12 @@ class Cli {
     }
 
     private static setStatus(
+        stores: StoreResolver,
         args: readonly string[],
         environment: CommandEnvironment,
         wrapper: StatusWrapper,
     ): number {
-        return StatusCommand.runWrapper(StoreResolver.forWriteCommand(), args, environment, wrapper);
+        return StatusCommand.runWrapper(stores.forWriteCommand(), args, environment, wrapper);
     }
 
     /**
@@ -210,13 +230,17 @@ class Cli {
         if (error instanceof FileSystemError) {
             return new CliError(error.message);
         }
-        // Likewise a broken shared-store config: the user's file to fix.
+        // Likewise a broken config or a missing tickets repo: the user's to fix.
         if (error instanceof TicketConfigError) {
             return new CliError(error.message);
         }
         // Likewise a ticket the queue rules refuse: the message says what holds it and what to do.
         if (error instanceof UnclosedDepsError || error instanceof QueueCycleError) {
             return new CliError(error.message);
+        }
+        // Core cannot say how to redo the change; for a command it is to run it again.
+        if (error instanceof TicketChangedMeanwhileError) {
+            return new CliError(`${error.message}. Run the command again.`);
         }
         return undefined;
     }
