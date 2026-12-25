@@ -70,7 +70,7 @@ describe("TicketStore.collectFiles", () => {
         tree.ticket("sub/z.md", "nid_2");
         tree.ticket("sub/a.md", "nid_3");
         tree.ticket("A/one.md", "nid_4");
-        tree.ticket("a/two.md", "nid_5");
+        tree.ticket("b/two.md", "nid_5");
         tree.ticket("Z.md", "nid_6");
         tree.ticket("_under.md", "nid_7");
         tree.ticket(".draft.md", "nid_8");
@@ -105,14 +105,15 @@ describe("TicketStore.collectFiles", () => {
         assert.ok(tree.relativeNames(store.collectFiles()).includes(".draft.md"));
     });
 
-    // Byte order, i.e. LC_ALL=C: '.' < 'A' < 'Z' < '_' < 'a'. Verified against ./ticket.
+    // Byte order, i.e. LC_ALL=C: '.' < 'A' < 'Z' < '_' < 'b'. Verified against ./ticket.
+    // WHY-NOT a folder `a` next to `A`: on macOS they are one folder.
     it("orders paths byte-wise", () => {
         assert.deepEqual(tree.relativeNames(store.collectFiles()), [
             ".draft.md",
             "A/one.md",
             "Z.md",
             "_under.md",
-            "a/two.md",
+            "b/two.md",
             "sub/a.md",
             "sub/z.md",
             "top.md",

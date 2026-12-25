@@ -94,6 +94,7 @@ jobs:
         run: make build-lib unit-test
 
       - name: Tickets repo and sync scenarios
+        if: ${{ !cancelled() }}  # also after a failed unit test: Macs are scarce, one run should show everything
         run: >-
           uv run --with behave behave --no-capture --format progress
           features/ticket_tickets_repo.feature features/ticket_sync.feature

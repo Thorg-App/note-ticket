@@ -14,9 +14,9 @@ import type { Terminal } from "../src/cli/terminal.js";
 const TICKET_ID = "edit-0001";
 const NOW = "2026-07-30T12:00:00Z";
 
-/** Exit codes of the stand-in "editors" below, which are real binaries on every POSIX box. */
-const EDITOR_THAT_SUCCEEDS = "/bin/true";
-const EDITOR_THAT_FAILS = "/bin/false";
+/** Exit codes of the stand-in "editors" below, which are real binaries on Linux and macOS (it has none of them in /bin). */
+const EDITOR_THAT_SUCCEEDS = "/usr/bin/true";
+const EDITOR_THAT_FAILS = "/usr/bin/false";
 const EDITOR_THAT_IS_MISSING = "/nonexistent/editor-that-is-not-installed";
 /**
  * A stand-in "editor" that ACTS on the path it is given: it updates the file's mtime, says
@@ -26,9 +26,9 @@ const EDITOR_THAT_IS_MISSING = "/nonexistent/editor-that-is-not-installed";
  * WHY-NOT a recorder script writing `"$0" "$@"` to a file: `os.tmpdir()` is `/dev/shm` here and
  * mounted `noexec`, so a generated executable cannot be spawned from a unit test.
  */
-const EDITOR_THAT_TOUCHES_ITS_ARGUMENT = "/bin/touch";
+const EDITOR_THAT_TOUCHES_ITS_ARGUMENT = "/usr/bin/touch";
 /** A real binary followed by a flag: bash looked this whole string up as ONE filename. */
-const EDITOR_WITH_A_FLAG = "/bin/true --flag";
+const EDITOR_WITH_A_FLAG = "/usr/bin/true --flag";
 /** Any past time; the editor above must move the file's mtime away from it. */
 const MTIME_BEFORE_EDITING = new Date("2001-02-03T04:05:06Z");
 
