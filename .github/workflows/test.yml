@@ -70,7 +70,8 @@ jobs:
   # macOS is where BSD tools, symlinked temp dirs and process handling differ. The whole BDD suite
   # runs on Linux; here only what depends on the OS: the build, the unit tests, and the background sync.
   test-macos:
-    runs-on: macos-latest
+    # WHY Intel: GitHub cancelled the job on macos-latest (arm64) for lack of machines; nothing here depends on the chip.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
