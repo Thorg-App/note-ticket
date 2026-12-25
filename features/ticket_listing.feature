@@ -472,9 +472,10 @@ Feature: Ticket Listing
 
   # Node ignores SIGPIPE, so the CLI turns a failed stdout write into 141 itself. That only
   # happens once the output is too large for the pipe buffer -- the exit code is a function
-  # of how much was listed, not of the command.
+  # of how much was listed, not of the command. WHY so many: some versions of `head` read far more
+  # than one line before they stop, on top of the 64 KB that the pipe holds.
   Scenario: A large listing into a short reader exits 141
-    Given 3000 tickets exist
+    Given 10000 tickets exist
     When I run "ticket ls" piped into "head -1"
     Then the exit code should be 141
 
