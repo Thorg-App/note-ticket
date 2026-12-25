@@ -69,6 +69,9 @@ mkdir -p "$REPO_UNDER_TEST"
 git init -q "$REPO_UNDER_TEST"
 git -C "$REPO_UNDER_TEST" config user.name 'Package Smoke'
 export PATH="$PREFIX/bin:$PATH"
+# A real ~/.config/ticket may send these tickets to a live shared store.
+export HOME="$SCRATCH/home"
+mkdir -p "$HOME"
 
 # Drives an INSTALLED symlink by name, and holds stderr to the same standard the checkout
 # smoke test does: empty. Any launcher chatter here means it tried to rebuild.

@@ -1,6 +1,8 @@
 """Behave environment setup for ticket CLI tests."""
 
+import json
 import os
+import signal
 import shutil
 import subprocess
 import tempfile
@@ -25,8 +27,22 @@ def before_all(context):
     context.project_dir = Path(__file__).parent.parent.resolve()
 
 
+def _use_scratch_home(context):
+    """Point HOME at a fresh directory for one scenario.
+
+    WHY: the CLI reads ~/.config/ticket/ticket_config.json. A developer's real one may name a
+    live shared tickets repo, which the scenarios would then write to.
+    """
+    context.home_dir = tempfile.mkdtemp(prefix='ticket_home_')
+    (Path(context.home_dir) / '.gitconfig').write_text(
+        '[user]\n\tname = Ticket Tests\n\temail = tests@example.com\n[init]\n\tdefaultBranch = main\n')
+    os.environ['HOME'] = context.home_dir
+
+
 def before_scenario(context, scenario):
     """Create a fresh temporary directory for each scenario."""
+    _use_scratch_home(context)
+
     # Create a temporary directory for this scenario, initialized as a git repo
     # so that `git rev-parse --show-toplevel` resolves it as the tickets root.
     context.test_dir = tempfile.mkdtemp(prefix='ticket_test_')
@@ -62,11 +78,23 @@ def after_scenario(context, scenario):
         fake_id_counter.server_close()
     if hasattr(context, 'test_dir') and os.path.exists(context.test_dir):
         _restore_directory_permissions(context.test_dir)
-        shutil.rmtree(context.test_dir)
+        _stop_background_syncs(context.test_dir)
+        # A sync that was only just starting may still write.
+        shutil.rmtree(context.test_dir, ignore_errors=True)
+    shutil.rmtree(context.home_dir, ignore_errors=True)
     # rmtree unlinks the node_modules SYMLINK without descending into the real one.
     tool_dir = getattr(context, 'tool_dir', None)
     if tool_dir and os.path.exists(tool_dir):
         shutil.rmtree(tool_dir)
+
+
+def _stop_background_syncs(test_dir):
+    """Kill the syncs a scenario left running, so none works in a directory that is being deleted."""
+    for lock in Path(test_dir).glob('*/.git/ticket-sync/lock'):
+        try:
+            os.kill(json.loads(lock.read_text())['pid'], signal.SIGKILL)
+        except (OSError, ValueError):
+            pass  # It has just ended by itself.
 
 
 def _restore_directory_permissions(root):
