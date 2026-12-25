@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -534,6 +534,34 @@ describe("SyncSession", () => {
             return { committed: 0, received: 0, sent: 0, heldBack: [] };
         }).runInBackground();
         assert.deepEqual([runs, workspace.isRequested(), workspace.isLocked()], [2, false, false]);
+    });
+
+    it("GIVEN changes that never pause THEN a waiting `ticket sync` still gets its turn", () => {
+        // Its own process, as `runNow` in another terminal: it takes the lock as soon as it is free.
+        const waiter = `
+            const fs = require("fs"), [lock, holder, tookIt] = process.argv.slice(1);
+            const end = Date.now() + 30000;
+            (function poll() {
+                try { fs.writeFileSync(lock, holder, { flag: "wx" }); fs.writeFileSync(tookIt, ""); }
+                catch { if (Date.now() < end) setTimeout(poll, 100); }
+            })();`;
+        const tookIt = join(team.root, "waiter-took-the-lock");
+        const holder = lockText(process.pid);
+        let runs = 0;
+        workspace.requestSync();
+        const child = spawn(process.execPath, ["-e", waiter, workspace.lockPath, holder, tookIt], { stdio: "ignore" });
+        try {
+            new SyncSession(workspace, () => {
+                runs += 1;
+                if (runs < 3) {
+                    workspace.requestSync();
+                }
+                return { committed: 0, received: 0, sent: 0, heldBack: [] };
+            }).runInBackground();
+            assert.deepEqual([runs, existsSync(tookIt)], [1, true]);
+        } finally {
+            child.kill();
+        }
     });
 
     it("GIVEN a sync just ran THEN none is due until the interval passed", () => {

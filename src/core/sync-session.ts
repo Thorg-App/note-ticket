@@ -9,6 +9,8 @@ const MAX_WAIT_FOR_QUIET_MS = 15_000;
 /** How long `ticket sync` waits for a sync that is already running. */
 const LOCK_WAIT_MS = 3 * 60_000;
 const POLL_MS = 100;
+/** How long the lock stays free between two background syncs: long enough for a waiting `ticket sync` to see it. */
+const HANDOVER_MS = 3 * POLL_MS;
 
 /** One process's turn at syncing a checkout: one at a time, with the outcome kept for the next command. */
 export class SyncSession {
@@ -50,6 +52,11 @@ export class SyncSession {
                 // Kept in the state; the next command shows it.
             } finally {
                 this.workspace.unlock();
+            }
+            // WHY: with changes that never pause, this loop would take the lock back at once, and a waiting `ticket sync`
+            // would give up after minutes.
+            if (this.workspace.isRequested()) {
+                BlockingPause.for(HANDOVER_MS);
             }
         }
     }
