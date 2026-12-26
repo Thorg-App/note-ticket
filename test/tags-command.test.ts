@@ -6,8 +6,6 @@ import { CliError } from "../src/cli/cli-error.js";
 import { TagsCommand } from "../src/cli/commands/tags.js";
 import { Ticket } from "../src/core/ticket.js";
 
-const RECENT_TICKETS = 200;
-
 function ticketOf(title: string, tags: string, createdIso = "2026-01-01T00:00:00Z"): Ticket {
     const created = createdIso === "" ? "" : `created_iso: ${createdIso}\n`;
     return Ticket.parse("/t/a.md", `---\nid: a1\ntitle: "${title}"\n${created}tags: ${tags}\n---\n`);
@@ -17,21 +15,33 @@ function tagsOutput(tickets: readonly Ticket[], ...args: string[]): string {
     return TagsCommand.render(tickets, args, "ticket");
 }
 
-describe("GIVEN a store where many newer tickets no longer use an old tag", () => {
-    const old = Array.from({ length: 300 }, () => ticketOf("Old", "[retired]", "2025-01-01T00:00:00Z"));
-    const recent = Array.from({ length: RECENT_TICKETS }, () => ticketOf("New", "[current]", "2026-01-01T00:00:00Z"));
-    const tickets = [...old, ...recent];
+describe("GIVEN an old tag on more tickets than a burst of newer work", () => {
+    const old = Array.from({ length: 300 }, () => ticketOf("Old", "[steady]", "2025-01-01T00:00:00Z"));
+    const burst = Array.from({ length: 200 }, () => ticketOf("New", "[burst]", "2026-01-01T00:00:00Z"));
+    const tickets = [...old, ...burst];
 
-    it("THEN the overview leaves the old tag out and says how to see it", () => {
-        assert.equal(
-            tagsOutput(tickets),
-            "Tags on the newest 200 tickets (how many carry each): current (200)\n" +
-                "1 older or rarer tags not shown. By topic: ticket tags <topic>. Every tag: ticket tags --all\n",
-        );
+    it("THEN the most used tag comes first, however old its tickets are", () => {
+        assert.equal(tagsOutput(tickets), "Most used tags (tickets that carry each): steady (300), burst (200)\n");
     });
 
-    it("THEN --all lists both, most used first", () => {
-        assert.equal(tagsOutput(tickets, "--all"), "All tags (tickets that carry each): retired (300), current (200)\n");
+    it("THEN a count shows that many and says how to see the rest", () => {
+        assert.equal(
+            tagsOutput(tickets, "1"),
+            "Most used tags (tickets that carry each): steady (300)\n" +
+                "1 rarer tags not shown. By topic: ticket tags <topic>. Every tag: ticket tags --all\n",
+        );
+    });
+});
+
+describe("GIVEN more tags than the default count", () => {
+    const tickets = Array.from({ length: 41 }, (_, index) => ticketOf("T", `[tag-${index}]`));
+
+    it("THEN the default leaves one out", () => {
+        assert.match(tagsOutput(tickets), /\n1 rarer tags not shown/);
+    });
+
+    it("THEN --all leaves none out", () => {
+        assert.doesNotMatch(tagsOutput(tickets, "--all"), /not shown/);
     });
 });
 
@@ -47,7 +57,7 @@ describe("GIVEN tickets with near-duplicate tags", () => {
     });
 
     it("THEN a topic lists the tags of tickets with it in the title", () => {
-        assert.match(tagsOutput(tickets, "login"), /in the title: ui \(2\), auth \(1\), speed \(1\)\n/);
+        assert.match(tagsOutput(tickets, "login"), /in the title .*: ui \(2\), auth \(1\), speed \(1\)\n/);
     });
 
     it("THEN space and hyphen are the same in a topic", () => {
@@ -58,7 +68,7 @@ describe("GIVEN tickets with near-duplicate tags", () => {
         assert.match(tagsOutput(tickets, "u.*"), /named like it .*: none\n/);
     });
 
-    for (const args of [["--bogus"], ["--all", "ui"], ["-"], [" "]]) {
+    for (const args of [["--bogus"], ["--all", "ui"], ["--all", "5"], ["0"], ["-"], [" "]]) {
         it(`THEN ${JSON.stringify(args)} is a usage error`, () => {
             assert.throws(() => tagsOutput(tickets, ...args), CliError);
         });

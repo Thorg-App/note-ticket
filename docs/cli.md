@@ -544,18 +544,20 @@ file is ordered by the link's own modification time, as `ls -t` orders it.
 
 ## Tags in use
 
-Pick the tags of a new ticket from the ones the store uses now:
+Pick the tags of a new ticket from the ones the store uses:
 
 ```bash
-ticket tags              # the 40 most used tags on the newest 200 tickets
+ticket tags              # the 40 most used tags
+ticket tags 10           # the 10 most used tags
 ticket tags ramp "trust gate"   # per topic: the tags that match it
 ticket tags --all        # every tag, most used first
 ```
 
-"Newest" goes by `created_iso`; closed tickets count too. For each topic there are two lines: the tags named like it,
-with ticket count and the date of the newest ticket that carries it, and the 15 most used tags on the newest 50
+Counts cover all tickets, closed ones too. For each topic there are two lines: the tags named like it,
+with ticket count and the date (`created_iso`) of the newest ticket that carries it, and the 15 most used tags on
 tickets with the topic in the title. A topic matches in any case from the start of a word (`ui` is not in `build`);
-space, `-` and `_` are the same. Another flag, or `--all` with a topic, is an error.
+space, `-` and `_` are the same. A lone number is a count, not a topic. Another flag, a count of 0,
+or `--all` with another argument is an error.
 
 ## Scripting
 

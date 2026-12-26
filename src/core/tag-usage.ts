@@ -11,10 +11,10 @@ export interface TagUsage {
 }
 
 /**
- * Which tags tickets use, so a new ticket reuses a current one instead of inventing a near-duplicate.
+ * Which tags tickets use, so a new ticket reuses one instead of inventing a near-duplicate.
  *
- * WHY creation time, not status or file time, decides what is recent: a tag is chosen when the ticket is
- * created. Closing an old ticket does not make its tags current.
+ * WHY counts cover all tickets, not the newest: a burst of work on one topic would crowd out the other tags.
+ * WHY creation time, not status or file time, is a tag's last use: a tag is chosen when the ticket is created.
  */
 export class TagUsages {
     /** Newest first by `created_iso`; tickets without one come last. */
@@ -23,11 +23,6 @@ export class TagUsages {
     static of(tickets: readonly Ticket[]): TagUsages {
         const created = (ticket: Ticket): string => ticket.textField(TicketField.CREATED_ISO);
         return new TagUsages([...tickets].sort((a, b) => TagUsages.compareText(created(b), created(a))));
-    }
-
-    /** Only the `count` newest of these tickets. */
-    newest(count: number): TagUsages {
-        return new TagUsages(this.newestFirst.slice(0, count));
     }
 
     /** Only the tickets with `topic` in the title. */

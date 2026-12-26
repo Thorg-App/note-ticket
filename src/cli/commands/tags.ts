@@ -5,23 +5,22 @@ import { UsageError } from "../cli-error.js";
 
 const ALL_FLAG = "--all";
 
-/** "Current" is a number of tickets, not of days: it fits a busy store and a quiet one. */
-const RECENT_TICKETS = 200;
-const RECENT_TAGS_SHOWN = 40;
-const TITLE_MATCH_TICKETS = 50;
+const DEFAULT_TAGS_SHOWN = 40;
+/** A lone argument like this is how many tags to show, not a topic. */
+const TAG_COUNT_PATTERN = /^\d+$/;
 const TITLE_MATCH_TAGS_SHOWN = 15;
 
 const ISO_DATE_LENGTH = "YYYY-MM-DD".length;
 
 /**
- * `tags [--all] [topic...]`: the tags to choose from for a new ticket.
+ * `tags [N | --all | topic...]`: the tags to choose from for a new ticket, counted over all tickets.
  *
- * - no arguments: the tags the newest tickets use, so tags of finished work drop out by themselves
- * - topics: for each, the tags named like it and the tags on the newest tickets with it in the title
+ * - `N` (default 40): the N most used tags
  * - `--all`: every tag of the store
+ * - topics: for each, the tags named like it and the tags on tickets with it in the title
  */
 export class TagsCommand {
-    /** @throws UsageError for an unknown flag, a blank topic, or `--all` together with topics. */
+    /** @throws UsageError for an unknown flag, a blank topic, a count of 0, or `--all` with another argument. */
     static render(tickets: readonly Ticket[], args: readonly string[], programName: string): string {
         const showAll = args.includes(ALL_FLAG);
         const words = args.filter((arg) => arg !== ALL_FLAG);
@@ -29,26 +28,28 @@ export class TagsCommand {
             throw TagsCommand.usage(programName);
         }
         const usages = TagUsages.of(tickets);
-        const lines = words.length > 0
+        const [first] = words;
+        const isCount = words.length === 1 && first !== undefined && TAG_COUNT_PATTERN.test(first);
+        const lines = words.length > 0 && !isCount
             ? words.flatMap((word) => TagsCommand.topicLines(word, usages, programName))
-            : TagsCommand.overviewLines(usages, showAll, programName);
+            : TagsCommand.mostUsedLines(usages, showAll ? Infinity : Number(first ?? DEFAULT_TAGS_SHOWN), programName);
         return lines.map((line) => `${line}${LINE_SEPARATOR}`).join("");
     }
 
-    private static overviewLines(usages: TagUsages, showAll: boolean, programName: string): readonly string[] {
+    private static mostUsedLines(usages: TagUsages, count: number, programName: string): readonly string[] {
+        if (count === 0) {
+            throw TagsCommand.usage(programName);
+        }
         const all = usages.mostUsedFirst();
         if (all.length === 0) {
             return ["No tags in this ticket store yet."];
         }
-        if (showAll) {
-            return [`All tags (tickets that carry each): ${TagsCommand.counts(all)}`];
-        }
-        const shown = usages.newest(RECENT_TICKETS).mostUsedFirst().slice(0, RECENT_TAGS_SHOWN);
-        const lines = [`Tags on the newest ${RECENT_TICKETS} tickets (how many carry each): ${TagsCommand.counts(shown)}`];
+        const shown = all.slice(0, count);
+        const lines = [`Most used tags (tickets that carry each): ${TagsCommand.counts(shown)}`];
         const hiddenCount = all.length - shown.length;
         if (hiddenCount > 0) {
             lines.push(
-                `${hiddenCount} older or rarer tags not shown. By topic: ${programName} tags <topic>. ` +
+                `${hiddenCount} rarer tags not shown. By topic: ${programName} tags <topic>. ` +
                     `Every tag: ${programName} tags ${ALL_FLAG}`,
             );
         }
@@ -61,11 +62,11 @@ export class TagsCommand {
             throw TagsCommand.usage(programName);
         }
         const named = usages.mostUsedFirst().filter(({ tag }) => topic.isIn(tag));
-        const onTitles = usages.titled(topic).newest(TITLE_MATCH_TICKETS).mostUsedFirst().slice(0, TITLE_MATCH_TAGS_SHOWN);
+        const onTitles = usages.titled(topic).mostUsedFirst().slice(0, TITLE_MATCH_TAGS_SHOWN);
         return [
             word,
             `  tags named like it (tickets, last used): ${TagsCommand.countsAndDates(named)}`,
-            `  tags on the newest ${TITLE_MATCH_TICKETS} tickets with it in the title: ${TagsCommand.counts(onTitles)}`,
+            `  tags on tickets with it in the title (top ${TITLE_MATCH_TAGS_SHOWN}): ${TagsCommand.counts(onTitles)}`,
         ];
     }
 
@@ -87,6 +88,6 @@ export class TagsCommand {
     }
 
     private static usage(programName: string): UsageError {
-        return new UsageError([`Usage: ${programName} tags [<topic>...] | ${programName} tags ${ALL_FLAG}`]);
+        return new UsageError([`Usage: ${programName} tags [N | <topic>...] | ${programName} tags ${ALL_FLAG}`]);
     }
 }

@@ -7,7 +7,7 @@
 - **Breaking (library):** `QueueEntryState` `"waiting_on_deps"` is now `"blocked"`. Removed: `UnclosedDepsError`, `UnclosedDep`, `DependencyAddition`, `QueueUpdate.dependencyAdded`, and the third parameter of `QueueCycleError`. `setStatus(id, "queued")` no longer throws for a dependency that is not closed.
 
 ### Added
-- `ticket tags [topic...]`: the tags the newest tickets use, or with topics the tags that match each, so a new ticket reuses a current tag. `--all` lists every tag. The `tags_required` error of `create` names it.
+- `ticket tags [N]`: the N (default 40) most used tags; `ticket tags <topic>...`: the tags that match each topic. So a new ticket reuses a tag. `--all` lists every tag. The `tags_required` error of `create` names it.
 - `board`: a section MAY select `"status": ["queued:blocked"]`, the queued tickets with a dependency that is not closed.
 
 ## [0.1.7] - 2026-12-25
