@@ -26,7 +26,7 @@ export class PlainCloseRefusal {
             return undefined;
         }
         const problem = `ticket ${ticket.id} is tagged '${tag}'; plain '${status}' is refused for it`;
-        const allowed = rules.doneStatuses.custom;
+        const allowed = rules.doneStatuses.insteadOfPlainClosed;
         if (allowed.length === 0) {
             return (
                 `${problem} ("${PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY}" in ${rules.configPath}), and the store lists no ` +

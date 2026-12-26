@@ -700,3 +700,29 @@ describe("DepGraph with a same-leader done status", () => {
         assert.deepEqual(graph.completedEpics(), []);
     });
 });
+
+describe("DepGraph with a dropped status", () => {
+    // GIVEN a store where `closed__dropped` closes a ticket without its work being done
+    const DROPPED = new DoneStatuses([], [], [CustomTicketStatusParser.of("closed__dropped")]);
+    const dep: TicketSpec = { id: "b", status: "closed__dropped" };
+
+    it("the dependent is not ready", () => {
+        assert.deepEqual(graphOf([{ id: "a", deps: ["b"] }, dep], DROPPED).ready(), []);
+    });
+
+    it("the dependent is blocked by the dropped ticket", () => {
+        assert.deepEqual(graphOf([{ id: "a", deps: ["b"] }, dep], DROPPED).blocked()[0]?.blockerIds, ["b"]);
+    });
+
+    it("an epic over the dropped ticket is not completed", () => {
+        assert.deepEqual(graphOf([{ id: "e", type: "epic", deps: ["b"] }, dep], DROPPED).completedEpics(), []);
+    });
+
+    it("the dropped ticket itself is closed", () => {
+        assert.equal(graphOf([dep], DROPPED).isClosed("b"), true);
+    });
+
+    it("the dropped ticket is not an active dependent of its own deps", () => {
+        assert.deepEqual(graphOf([{ ...dep, deps: ["c"] }, { id: "c" }], DROPPED).activeDependents("c"), []);
+    });
+});

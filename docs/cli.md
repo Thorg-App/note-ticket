@@ -188,7 +188,7 @@ Without them every command behaves as described elsewhere on this page.
   "tags_required": true,
   "commit_ticket_changes": true,
   "sync_ticket_changes": true,
-  "done_statuses": ["closed__merged-master", "closed__dropped"],
+  "done_statuses": ["closed__merged-master"],
   "plain_close_refused_for_tags": ["agent-task"]
 }
 ```
@@ -240,6 +240,13 @@ Without them every command behaves as described elsewhere on this page.
   to `auto-close-epics`, `closed` or `closed_iso`. The statuses follow the `done_statuses` rules and
   MUST NOT be listed there too. A list replaces the default; `[]` turns it off. The default status
   listed in `done_statuses` counts as closed for every ticket.
+- `dropped_statuses` (default `["closed__dropped"]`, also without a config): custom statuses for a ticket that ended
+  WITHOUT its work being done. The ticket is closed (listed by `closed`, gets `closed_iso`, left out of `dep cycle`), but
+  every ticket that depends on it is blocked (`ready`, `blocked`, `show`, `queue`, `queued`, `next`), and an
+  epic that depends on it is not auto-closed. `status <id> <dropped status>` names the tickets it leaves blocked. To
+  unlock one: `ticket undep <id> <dropped-id>`. The statuses follow the `done_statuses` rules and MUST NOT be in
+  another list too. A list replaces the default; `[]` turns it off. The default status listed in
+  `done_statuses` (or `done_statuses_for_same_leader`) has the meaning of that list.
 - `plain_close_refused_for_tags` (default none): `close <id>` and `status <id> closed` fail
   (exit 1, file unchanged) on a ticket carrying any listed tag, and `promote --to closed` skips
   it with a warning. The error names the way out:
@@ -434,7 +441,8 @@ A ticket in a custom status is **not open**: `ready` and `blocked` never list it
 `punted`) it keeps blocking the tickets that depend on it. `ls --status=p2` and `query` find it.
 A name within 1 edit of a built-in status, ignoring case (`queud`, `Queued`, `inprogress`),
 is refused as a typo: the error names the built-in status it looks like.
-A custom status the store config lists in `done_statuses` is the exception: it counts as closed
+A custom status the store config lists in `done_statuses` is the exception: it counts as closed.
+A dropped status (`closed__dropped` by default) is closed too, but blocks its dependents
 (see "Store rules").
 
 ## Promote tickets whose commits are merged

@@ -28,6 +28,8 @@ export const SYNC_TICKET_CHANGES_KEY = "sync_ticket_changes";
 export const DONE_STATUSES_KEY = "done_statuses";
 /** Config key: custom statuses that count as closed only for a dependent with the same leader. Replaces the default. */
 export const DONE_STATUSES_FOR_SAME_LEADER_KEY = "done_statuses_for_same_leader";
+/** Config key: custom statuses that close a ticket but keep its dependents blocked. Replaces the default. */
+export const DROPPED_STATUSES_KEY = "dropped_statuses";
 /** Config key: tags whose tickets MUST NOT be set to plain `closed`. */
 export const PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY = "plain_close_refused_for_tags";
 
@@ -173,6 +175,7 @@ export class TicketStoreRules {
             this.syncTicketChanges ||
             this.doneStatuses.custom.length > 0 ||
             !isDeepStrictEqual(this.doneStatuses.forSameLeader, DoneStatuses.DEFAULT.forSameLeader) ||
+            !isDeepStrictEqual(this.doneStatuses.dropped, DoneStatuses.DEFAULT.dropped) ||
             this.plainCloseRefusedForTags.length > 0 ||
             this.board !== undefined
         );
@@ -232,23 +235,56 @@ export class TicketStoreRules {
 
     private static doneStatusesOf(configPath: string, config: Record<string, unknown>): DoneStatuses {
         const custom = TicketStoreRules.doneStatusListOf(configPath, config, DONE_STATUSES_KEY);
-        if (config[DONE_STATUSES_FOR_SAME_LEADER_KEY] === undefined) {
-            // WHY no "in both" error here: the store wrote the status once, and done for all wins.
-            return new DoneStatuses(
-                custom,
-                DoneStatuses.DEFAULT.forSameLeader.filter((status) => !custom.includes(status)),
-            );
+        const writtenAsDropped = TicketStoreRules.doneStatusListOf(configPath, config, DROPPED_STATUSES_KEY);
+        const forSameLeader = TicketStoreRules.listOrDefaultOf(
+            configPath,
+            config,
+            DONE_STATUSES_FOR_SAME_LEADER_KEY,
+            // A default the store wrote as dropped is dropped, not "in both".
+            DoneStatuses.DEFAULT.forSameLeader.filter((status) => !writtenAsDropped.includes(status)),
+            new Map([[DONE_STATUSES_KEY, custom]]),
+        );
+        const dropped = TicketStoreRules.listOrDefaultOf(
+            configPath,
+            config,
+            DROPPED_STATUSES_KEY,
+            DoneStatuses.DEFAULT.dropped,
+            new Map([
+                [DONE_STATUSES_KEY, custom],
+                [DONE_STATUSES_FOR_SAME_LEADER_KEY, forSameLeader],
+            ]),
+        );
+        return new DoneStatuses(custom, forSameLeader, dropped);
+    }
+
+    /**
+     * The statuses under `key`, or `defaults` when the config has no such key. A status has one
+     * meaning, so one that `otherLists` (config key -> its statuses) holds too is a config error.
+     */
+    private static listOrDefaultOf(
+        configPath: string,
+        config: Record<string, unknown>,
+        key: string,
+        defaults: readonly CustomTicketStatus[],
+        otherLists: ReadonlyMap<string, readonly CustomTicketStatus[]>,
+    ): readonly CustomTicketStatus[] {
+        if (config[key] === undefined) {
+            // WHY no "in both" error here: the store wrote the status once, and what it wrote wins.
+            const written = [...otherLists.values()].flat();
+            return defaults.filter((status) => !written.includes(status));
         }
-        const forSameLeader = TicketStoreRules.doneStatusListOf(configPath, config, DONE_STATUSES_FOR_SAME_LEADER_KEY);
-        const inBoth = forSameLeader.find((status) => custom.includes(status));
-        if (inBoth !== undefined) {
-            throw new TicketConfigError(
-                configPath,
-                `lists "${inBoth}" in both "${DONE_STATUSES_KEY}" and "${DONE_STATUSES_FOR_SAME_LEADER_KEY}"; keep it in one`,
-                RULES_FIX_HINT,
-            );
+        const statuses = TicketStoreRules.doneStatusListOf(configPath, config, key);
+        for (const [otherKey, others] of otherLists) {
+            const inBoth = statuses.find((status) => others.includes(status));
+            if (inBoth !== undefined) {
+                throw new TicketConfigError(
+                    configPath,
+                    `lists "${inBoth}" in both "${otherKey}" and "${key}"; keep it in one`,
+                    RULES_FIX_HINT,
+                );
+            }
         }
-        return new DoneStatuses(custom, forSameLeader);
+        return statuses;
     }
 
     private static doneStatusListOf(

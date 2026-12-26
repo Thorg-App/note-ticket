@@ -168,7 +168,8 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
                            store's ticket_config.json lists in "done_statuses" counts as closed;
                            one in "done_statuses_for_same_leader" (default:
                            closed__merged-leader-master) counts as closed only for tickets
-                           with the same leader.
+                           with the same leader; one in "dropped_statuses" (default:
+                           closed__dropped) is closed, but blocks the tickets that depend on it.
                            queued: handed off, not started (see queue). ready/blocked never pick it up.
                            A custom name within 1 edit of a built-in (queud) is refused
   profile <id> <profile>   Set processing profile (standard|higher)

@@ -5,7 +5,8 @@
  * `deps` edges point from a ticket to what it waits on. An UNKNOWN dependency id
  * counts as not-closed, i.e. it blocks — a dangling reference must never make a
  * ticket look actionable. "Closed" is `DoneStatuses`' decision: `closed` plus the store's
- * configured done statuses, and for one dependent also its same-leader done statuses.
+ * configured done statuses, and for one dependent also its same-leader done statuses. A DROPPED
+ * dependency is closed too, but blocks: its work will never be done.
  */
 
 import type { DoneStatuses } from "./done-statuses.js";
@@ -112,13 +113,16 @@ export class DepGraph {
         return [...this.byId.values()];
     }
 
-    /** An unknown id is NOT closed, so a dangling dependency keeps blocking. */
+    /** The ticket's own state, a dropped one included; whether it still blocks a dependent is `isClosedFor`. */
     isClosed(id: string): boolean {
         const ticket = this.byId.get(id);
         return ticket !== undefined && this.isTicketClosed(ticket);
     }
 
-    /** `isClosed` as `dependent` sees it: a same-leader done status counts for it too. */
+    /**
+     * Whether the dependency no longer blocks `dependent`: a same-leader done status counts for it
+     * too, a dropped one does not. An unknown id is NOT closed, so a dangling dependency keeps blocking.
+     */
     isClosedFor(dependent: Ticket, dependencyId: string): boolean {
         const dependency = this.byId.get(dependencyId);
         return dependency !== undefined && this.doneStatuses.countsAsClosedFor(dependent, dependency);
@@ -151,10 +155,11 @@ export class DepGraph {
      * mentioned would be the opposite of what the field is for.
      *
      * Same-leader done statuses do NOT count: the work is not finished for the whole store yet.
+     * Dropped ones do not either: someone must first say that the epic goes on without that work.
      */
     completedEpics(): readonly Ticket[] {
         return this.activeTickets()
-            .filter((ticket) => ticket.isEpic && ticket.deps.length > 0 && this.hasEveryDepClosed(ticket))
+            .filter((ticket) => ticket.isEpic && ticket.deps.length > 0 && this.hasEveryDepDone(ticket))
             .sort(TicketOrder.byPriorityThenId);
     }
 
@@ -214,8 +219,11 @@ export class DepGraph {
         return this.doneStatuses.countsAsClosed(ticket.status);
     }
 
-    private hasEveryDepClosed(ticket: Ticket): boolean {
-        return ticket.deps.every((dep) => this.isClosed(dep));
+    private hasEveryDepDone(ticket: Ticket): boolean {
+        return ticket.deps.every((id) => {
+            const dependency = this.byId.get(id);
+            return dependency !== undefined && this.doneStatuses.unlocksDependents(dependency.status);
+        });
     }
 
     private activeTickets(): Ticket[] {

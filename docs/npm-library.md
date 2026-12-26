@@ -45,7 +45,7 @@ Installing the package also puts the `ticket` CLI on your bin path. Its usage is
 | **`DepGraph`** | Dependency graph over a set of tickets: ready, blocked, completed epics, cycles, tree. |
 | **`TicketQueue`** | The processing order: running tickets, queued tickets, and tickets that wait only on those. |
 | **`QueueUpdate`** | The rules for putting a ticket in the queue. |
-| **`DoneStatuses`** | Which statuses count as closed: `closed` plus the store config's `done_statuses` (and, for one dependent, `done_statuses_for_same_leader`). `DepGraph.build`, `TicketQueue.build` and `EpicAutoClose.closedEpics` take one. |
+| **`DoneStatuses`** | Which statuses count as closed: `closed` plus the store config's `done_statuses` (and, for one dependent, `done_statuses_for_same_leader`) and `dropped_statuses`, which close a ticket but keep its dependents blocked (`unlocksDependents`, `isDropped`). `DepGraph.build`, `TicketQueue.build` and `EpicAutoClose.closedEpics` take one. |
 | **`TicketStoreRules`** | The store root's config rules (`TicketStoreRules.forStoreRoot(root)`): declared fields, `doneStatuses`, `plainCloseRefusedForTags`, ... |
 | **`TicketRelation`** | The add/remove rules for the id arrays: `deps`, `links`, `replaces`, `replaced_by`. |
 
@@ -96,7 +96,7 @@ const manager = FileTicketManager.forDirectory(tmpDir, {
 | `list()` | `readonly Ticket[]` | Every ticket, byte-wise path order — the order `ticket ls` / `query` use. |
 | `get(id)` | `Ticket` | Partial ids allowed; see **Id resolution**. |
 | `create(input)` | `Ticket` | Writes a new file at the TOP level of the tickets dir. |
-| `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed: `closed` or one of the store config's `done_statuses`). Throws `PlainCloseRefusedError` for `closed` on a ticket with a refused tag. `queued`: a ticket that is already queued is returned unchanged and not written (its stamp is its place in the queue). |
+| `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed: `closed` or one of the store config's `done_statuses` or `dropped_statuses`). Throws `PlainCloseRefusedError` for `closed` on a ticket with a refused tag. `queued`: a ticket that is already queued is returned unchanged and not written (its stamp is its place in the queue). |
 | `autoCloseEpics()` | `readonly Ticket[]` | Closes every epic whose deps are all closed; see **Epics**. |
 | `addNote(id, note)` | `void` | APPENDS a timestamped note under `## Notes`; touches nothing else. |
 | `save(ticket)` | `void` | Persists a ticket you edited through the `with…` accessors. |
@@ -210,7 +210,7 @@ for (const epic of manager.autoCloseEpics()) {
   and `EpicAutoClose.closedEpics(tickets, nowIso, doneStatuses)` is the whole pure computation, for
   previewing a full run without writing anything.
 - A dependency counts as closed when its status is `closed` or one of the store config's
-  `done_statuses` (see below).
+  `done_statuses` (see below). A dropped dependency (`dropped_statuses`) does not count: the epic stays open.
 
 ## `Ticket`
 
@@ -290,6 +290,8 @@ the `DoneStatuses` you pass counts as closed: `closed`, plus the store config's
 `done_statuses`. Pass `DoneStatuses.DEFAULT` for a store without a config, `DoneStatuses.NONE` for `closed` alone. A status in the config's
 `done_statuses_for_same_leader` counts as closed for `ready`, `blocked` and `blockerIdsOf` only when
 both tickets have the same non-empty `leader`; `isClosed` and `completedEpics` ignore it.
+A status in `dropped_statuses` (default `closed__dropped`) is closed for `isClosed`, but still blocks: `ready`, `blocked`,
+`blockerIdsOf`, `isClosedFor` and `completedEpics` treat such a dependency as not closed.
 
 ```typescript
 import { DepGraph, TicketStoreRules } from "note-ticket";
@@ -353,7 +355,7 @@ const queued = QueueUpdate.queued(ticket, tickets, behindIds, nowIso, doneStatus
 | `MissingFrontmatterBlockError` | A `.md` file has no readable frontmatter block (CRLF files land here, and the message says so). | `path` |
 | `FileSystemError` | The OS refused a read/write/list (EACCES, EROFS, ENOSPC, …). | `path`, `code` |
 | `TicketChangedMeanwhileError` | In a store with `sync_ticket_changes`: the file changed, moved or was deleted since this manager read it. That ticket is not written; `get` it again and redo the change. `autoCloseEpics` keeps the epics it had already closed. | `ticketId`, `path` |
-| `PlainCloseRefusedError` | `setStatus(id, "closed")` on a ticket carrying a tag the store config lists in `plain_close_refused_for_tags`. Nothing is written. | `ticketId`, `tag`, `allowedStatuses` (the config's `done_statuses`) |
+| `PlainCloseRefusedError` | `setStatus(id, "closed")` on a ticket carrying a tag the store config lists in `plain_close_refused_for_tags`. Nothing is written. | `ticketId`, `tag`, `allowedStatuses` (the config's `done_statuses`, then `dropped_statuses`; empty without `done_statuses`) |
 | `QueueCycleError` | `QueueUpdate.queued` would put a ticket behind itself. | `ticketId`, `pathIds` |
 | `TicketConfigError` | A config is not a JSON object, holds a key of the wrong type, or names a `tickets_repo` that is missing (`forRepository`, `TicketsDirectory.resolve`). | `configPath` |
 

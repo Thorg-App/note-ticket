@@ -345,3 +345,38 @@ describe("The built-in leader field", () => {
         });
     }
 });
+
+describe("TicketStoreRules dropped_statuses", () => {
+    it("GIVEN no config THEN closed__dropped is dropped", () => {
+        assert.equal(TicketStoreRules.NONE.doneStatuses.isDropped("closed__dropped"), true);
+    });
+
+    it("GIVEN a list THEN it replaces the default", () => {
+        assert.deepEqual(rulesOf({ dropped_statuses: ["wontfix"] }).doneStatuses.dropped, ["wontfix"]);
+    });
+
+    it("GIVEN a list THEN the rules change the defaults", () => {
+        assert.equal(rulesOf({ dropped_statuses: [] }).changesDefaults, true);
+    });
+
+    it("GIVEN the default status in done_statuses THEN it is done, not dropped", () => {
+        assert.deepEqual(rulesOf({ done_statuses: ["closed__dropped"] }).doneStatuses.dropped, []);
+    });
+
+    it("GIVEN the default same-leader status in dropped_statuses THEN it is dropped only", () => {
+        const { doneStatuses } = rulesOf({ dropped_statuses: ["closed__merged-leader-master"] });
+        assert.deepEqual(
+            [doneStatuses.forSameLeader, doneStatuses.dropped],
+            [[], ["closed__merged-leader-master"]],
+        );
+    });
+
+    for (const otherKey of ["done_statuses", "done_statuses_for_same_leader"]) {
+        it(`GIVEN a status in ${otherKey} too THEN fails naming both keys`, () => {
+            assert.match(
+                configErrorOf({ [otherKey]: ["wontfix"], dropped_statuses: ["wontfix"] }).message,
+                new RegExp(`in both "${otherKey}" and "dropped_statuses"`),
+            );
+        });
+    }
+});

@@ -140,7 +140,7 @@ export class FileTicketManager implements TicketManager {
         }
         const refusedTag = rules.plainCloseRefusedTag(ticket, status);
         if (refusedTag !== undefined) {
-            throw new PlainCloseRefusedError(ticket.id, refusedTag, rules.doneStatuses.custom);
+            throw new PlainCloseRefusedError(ticket.id, refusedTag, rules.doneStatuses.insteadOfPlainClosed);
         }
         const updated = StatusUpdate.applied(ticket, status, this.clock.nowIso(), rules.doneStatuses);
         this.store.save(updated);

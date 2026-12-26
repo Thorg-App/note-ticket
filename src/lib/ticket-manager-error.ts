@@ -34,7 +34,7 @@ export class PlainCloseRefusedError extends Error {
         readonly ticketId: string,
         /** The configured tag the ticket carries. */
         readonly tag: string,
-        /** The store's `done_statuses`: what to close the ticket with instead. May be empty. */
+        /** The store's `done_statuses`, then its `dropped_statuses`: what to close the ticket with instead. May be empty. */
         readonly allowedStatuses: readonly string[],
     ) {
         const fix =

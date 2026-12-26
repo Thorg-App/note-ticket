@@ -3,12 +3,14 @@ import {
     CustomTicketStatusParser,
     TicketStatusLookalikeError,
 } from "../../core/custom-ticket-status.js";
+import { DepGraph } from "../../core/dep-graph.js";
 import { StatusUpdate } from "../../core/status-update.js";
 import {
     TICKET_STATUS_CLOSED,
     TICKET_STATUS_IN_PROGRESS,
     TICKET_STATUS_OPEN,
     TICKET_STATUS_QUEUED,
+    type Ticket,
     type TicketStatus,
     VALID_TICKET_STATUSES,
 } from "../../core/ticket.js";
@@ -129,7 +131,8 @@ export class StatusCommand {
     ): number {
         // Read before the write, so a broken config fails with nothing changed.
         const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
-        const ticket = TicketLookup.byId(store.loadAll(), search);
+        const tickets = store.loadAll();
+        const ticket = TicketLookup.byId(tickets, search);
         const refusal = PlainCloseRefusal.messageFor(rules, ticket, status, environment.programName);
         if (refusal !== undefined) {
             throw new CliError(refusal);
@@ -137,6 +140,32 @@ export class StatusCommand {
         const updated = StatusUpdate.applied(ticket, status, environment.clock.nowIso(), rules.doneStatuses);
         store.save(updated);
         process.stdout.write(`Updated ${ticket.id} -> ${status}${LINE_SEPARATOR}`);
+        if (rules.doneStatuses.isDropped(status)) {
+            process.stdout.write(StatusCommand.blockedByDropText(updated, tickets, rules, environment.programName));
+        }
         return TicketChangeCommit.after(rules, updated, commitAction, environment);
+    }
+
+    /**
+     * The tickets the drop leaves blocked, and the way out; `""` without one. WHY said here: nothing
+     * will ever unlock them by itself, and a queued one would wait unnoticed.
+     */
+    private static blockedByDropText(
+        dropped: Ticket,
+        tickets: readonly Ticket[],
+        rules: TicketStoreRules,
+        programName: string,
+    ): string {
+        const dependents = DepGraph.build(tickets, rules.doneStatuses)
+            .activeDependents(dropped.id)
+            .filter((ticket) => ticket.id !== dropped.id && !rules.doneStatuses.meansWorkIsOver(ticket.status));
+        if (dependents.length === 0) {
+            return "";
+        }
+        const names = dependents.map((ticket) => `${ticket.id} [${ticket.status}]`).join(", ");
+        return (
+            `Blocked by this drop: ${names}. For each: ${programName} undep <id> ${dropped.id} ` +
+            `if it can go on without it, or drop it too${LINE_SEPARATOR}`
+        );
     }
 }

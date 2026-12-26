@@ -126,11 +126,12 @@ export class TicketsDirDescription {
         }
         lines.push(
             `    Done statuses only for tickets with the same leader: ${rules.doneStatuses.forSameLeader.join(", ") || "none"}.`,
+            `    Dropped statuses (closed, but dependents stay blocked): ${rules.doneStatuses.dropped.join(", ") || "none"}.`,
         );
         if (rules.plainCloseRefusedForTags.length > 0) {
             lines.push(
                 `    Plain \`closed\` is refused for tickets tagged: ${rules.plainCloseRefusedForTags.join(", ")}. ` +
-                    "Close those with a done status.",
+                    "Close those with a done or dropped status.",
             );
         }
         return lines;

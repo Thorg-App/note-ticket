@@ -7,7 +7,7 @@ Feature: Done statuses and plain-close refusal from ticket_config.json
     Given a clean tickets directory
     And a ticket config in "." with content
       """
-      {"done_statuses": ["closed__merged", "closed__dropped"], "plain_close_refused_for_tags": ["agent-task"]}
+      {"done_statuses": ["closed__merged"], "plain_close_refused_for_tags": ["agent-task"]}
       """
     And a ticket exists with ID "dep-001" and title "Waits"
     And a ticket exists with ID "dep-002" and title "Merged work"
@@ -46,6 +46,51 @@ Feature: Done statuses and plain-close refusal from ticket_config.json
     Then the command should succeed
     And ticket "dep-002" should have a "closed_iso" timestamp stamped during this scenario
 
+  # --- dropped_statuses (default: closed__dropped) ---
+
+  Scenario: A dropped dependency blocks: the dependent is not ready
+    Given ticket "dep-002" has status "closed__dropped"
+    When I run "ticket ready"
+    Then the output should not contain "dep-001"
+
+  Scenario: A dropped dependency is listed as blocking
+    Given ticket "dep-002" has status "closed__dropped"
+    When I run "ticket blocked"
+    Then the output should contain "<- [dep-002]"
+
+  Scenario: A queued ticket never starts while a dependency is dropped
+    Given ticket "dep-002" has status "closed__dropped"
+    And ticket "dep-001" has status "queued"
+    When I run "ticket next"
+    Then the output should not contain "dep-001"
+
+  Scenario: An epic over a dropped ticket is not auto-closed
+    Given ticket "dep-001" has type "epic"
+    And ticket "dep-002" has status "closed__dropped"
+    When I run "ticket auto-close-epics"
+    Then ticket "dep-001" should have status "open"
+
+  Scenario: Dropping a ticket stamps closed_iso
+    When I run "ticket status dep-002 closed__dropped"
+    Then ticket "dep-002" should have a "closed_iso" timestamp stamped during this scenario
+
+  Scenario: Dropping a ticket names the tickets it leaves blocked and the way out
+    When I run "ticket status dep-002 closed__dropped"
+    Then the output should contain "Blocked by this drop: dep-001 [open]. For each: ticket undep <id> dep-002"
+
+  Scenario: Dropping a ticket that nothing depends on says nothing more
+    When I run "ticket status dep-001 closed__dropped"
+    Then the output should not contain "Blocked by this drop"
+
+  Scenario: A store may still list the default dropped status as done
+    Given a ticket config in "." with content
+      """
+      {"done_statuses": ["closed__dropped"]}
+      """
+    And ticket "dep-002" has status "closed__dropped"
+    When I run "ticket ready"
+    Then the output should contain "dep-001"
+
   Scenario: A built-in status in done_statuses is a config error
     Given a ticket config in "." with content
       """
@@ -75,7 +120,7 @@ Feature: Done statuses and plain-close refusal from ticket_config.json
   Scenario: the refusal appends the config's plain_close_hint
     Given a ticket config in "." with content
       """
-      {"done_statuses": ["closed__merged", "closed__dropped"], "plain_close_refused_for_tags": ["agent-task"], "plain_close_hint": "closed__merged-leader-master: only on a leader branch"}
+      {"done_statuses": ["closed__merged"], "plain_close_refused_for_tags": ["agent-task"], "plain_close_hint": "closed__merged-leader-master: only on a leader branch"}
       """
     And ticket "dep-002" has frontmatter line "tags: [agent-task]"
     When I run "ticket close dep-002"
@@ -120,5 +165,5 @@ Feature: Done statuses and plain-close refusal from ticket_config.json
 
   Scenario: Help lists the done statuses and the refused tags of the store
     When I run "ticket help"
-    Then the output should contain "Done statuses (count as closed: unblock dependents, listed by `closed`): closed__merged, closed__dropped."
+    Then the output should contain "Done statuses (count as closed: unblock dependents, listed by `closed`): closed__merged."
     And the output should contain "Plain `closed` is refused for tickets tagged: agent-task."
