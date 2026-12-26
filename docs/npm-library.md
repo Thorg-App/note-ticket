@@ -44,7 +44,7 @@ Installing the package also puts the `ticket` CLI on your bin path. Its usage is
 | **`CorruptTicketFileError` / `FileSystemError`** | A `.md` file that is not a ticket / an OS-level failure. |
 | **`DepGraph`** | Dependency graph over a set of tickets: ready, blocked, completed epics, cycles, tree. |
 | **`TicketQueue`** | The processing order: running tickets, queued tickets, and tickets that wait only on those. |
-| **`QueueUpdate`** | The rules for putting a ticket in the queue, and for a new dependency on a queued one. |
+| **`QueueUpdate`** | The rules for putting a ticket in the queue. |
 | **`DoneStatuses`** | Which statuses count as closed: `closed` plus the store config's `done_statuses` (and, for one dependent, `done_statuses_for_same_leader`). `DepGraph.build`, `TicketQueue.build` and `EpicAutoClose.closedEpics` take one. |
 | **`TicketStoreRules`** | The store root's config rules (`TicketStoreRules.forStoreRoot(root)`): declared fields, `doneStatuses`, `plainCloseRefusedForTags`, ... |
 | **`TicketRelation`** | The add/remove rules for the `deps` and `links` id arrays. |
@@ -96,7 +96,7 @@ const manager = FileTicketManager.forDirectory(tmpDir, {
 | `list()` | `readonly Ticket[]` | Every ticket, byte-wise path order — the order `ticket ls` / `query` use. |
 | `get(id)` | `Ticket` | Partial ids allowed; see **Id resolution**. |
 | `create(input)` | `Ticket` | Writes a new file at the TOP level of the tickets dir. |
-| `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed: `closed` or one of the store config's `done_statuses`). Throws `PlainCloseRefusedError` for `closed` on a ticket with a refused tag. `queued`: throws `UnclosedDepsError` while a dep is not closed; a ticket that is already queued is returned unchanged and not written (its stamp is its place in the queue). |
+| `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed: `closed` or one of the store config's `done_statuses`). Throws `PlainCloseRefusedError` for `closed` on a ticket with a refused tag. `queued`: a ticket that is already queued is returned unchanged and not written (its stamp is its place in the queue). |
 | `autoCloseEpics()` | `readonly Ticket[]` | Closes every epic whose deps are all closed; see **Epics**. |
 | `addNote(id, note)` | `void` | APPENDS a timestamped note under `## Notes`; touches nothing else. |
 | `save(ticket)` | `void` | Persists a ticket you edited through the `with…` accessors. |
@@ -182,7 +182,7 @@ manager.setStatus(id, TICKET_STATUS_CLOSED);   // or the literal "closed"
 branded `CustomTicketStatus`, so a typo is a type error. A custom status name (`p2`, `backlog`) is
 built with `CustomTicketStatusParser.of("p2")`, which throws `InvalidTicketStatusError` unless the
 text is letters, digits, `_` and `-`, starting with a letter or digit, and `TicketStatusLookalikeError`
-when it is within 1 edit of a built-in status, ignoring case (`queud`). `queued` means ready to start, waiting only for a free slot. A custom status is never
+when it is within 1 edit of a built-in status, ignoring case (`queud`). `queued` means handed off: it starts at its turn, once its deps are closed. A custom status is never
 `ready`/`blocked`, and — like `punted` — still blocks tickets that depend on it. It deliberately does NOT describe what is on disk: frontmatter is hand-editable, so
 `Ticket.status` is plain `string` (it may hold the legacy `done`, or a typo). `VALID_TICKET_STATUSES`
 is the runtime list, for validating text you got from a user.
@@ -328,20 +328,16 @@ unclosed deps are all in `entries` (at least one; never an epic, a `punted` or a
 | `QueueEntry` field | Value |
 |---|---|
 | `ticket` | The `Ticket` you passed in. |
-| `state` | `"in_progress"`, `"queued"`, or `"waiting_on_deps"` (also a `queued` ticket with an unclosed dep). |
-| `unclosedDepIds` | Deps that are not closed, unknown ids included. `[]` unless `waiting_on_deps`. |
+| `state` | `"in_progress"`, `"queued"`, or `"blocked"` (also a `queued` ticket with an unclosed dep). |
+| `unclosedDepIds` | Deps that are not closed, unknown ids included. `[]` unless `blocked`. |
 | `queuedAheadIds` | The nearest queued tickets ahead. Always earlier in `entries`. |
 
-`QueueUpdate` holds the write rules. Both functions are pure; `tickets` is the whole store:
+`QueueUpdate` holds the write rule. It is pure; `tickets` is the whole store:
 
 ```typescript
 // undefined = already queued as asked. behindIds: FULL ids, [] = by priority and queue time.
-// Throws UnclosedDepsError / QueueCycleError.
+// Throws QueueCycleError.
 const queued = QueueUpdate.queued(ticket, tickets, behindIds, nowIso, doneStatuses);
-
-// `withDep` already has the new dep. A queued ticket with an unclosed dep becomes `open`;
-// leftQueueForDepIds names the deps that did it ([] = status unchanged).
-const { ticket: toSave, leftQueueForDepIds } = QueueUpdate.dependencyAdded(withDep, tickets, nowIso, doneStatuses);
 ```
 
 ## Errors
@@ -355,7 +351,6 @@ const { ticket: toSave, leftQueueForDepIds } = QueueUpdate.dependencyAdded(withD
 | `FileSystemError` | The OS refused a read/write/list (EACCES, EROFS, ENOSPC, …). | `path`, `code` |
 | `TicketChangedMeanwhileError` | In a store with `sync_ticket_changes`: the file changed, moved or was deleted since this manager read it. That ticket is not written; `get` it again and redo the change. `autoCloseEpics` keeps the epics it had already closed. | `ticketId`, `path` |
 | `PlainCloseRefusedError` | `setStatus(id, "closed")` on a ticket carrying a tag the store config lists in `plain_close_refused_for_tags`. Nothing is written. | `ticketId`, `tag`, `allowedStatuses` (the config's `done_statuses`) |
-| `UnclosedDepsError` | `setStatus(id, "queued")` or `QueueUpdate.queued` on a ticket with a dep that is not closed. Nothing is written. | `ticketId`, `unclosedDeps` (`{ id, status }`, `status` undefined for an unknown id) |
 | `QueueCycleError` | `QueueUpdate.queued` would put a ticket behind itself. | `ticketId`, `pathIds` |
 | `TicketConfigError` | A config is not a JSON object, holds a key of the wrong type, or names a `tickets_repo` that is missing (`forRepository`, `TicketsDirectory.resolve`). | `configPath` |
 

@@ -63,13 +63,7 @@ export { FieldSchema, type FieldType } from "./core/field-schema.js";
 export { TicketStoreRules, type DeclaredField, type MissingCreateValue } from "./core/ticket-store-rules.js";
 export { DepGraph, type BlockedTicket, type DepCycle, type TreeOptions, type TreeRow } from "./core/dep-graph.js";
 export { TicketQueue, type QueueEntry, type QueueEntryState } from "./core/ticket-queue.js";
-export {
-    QueueCycleError,
-    QueueUpdate,
-    UnclosedDepsError,
-    type DependencyAddition,
-    type UnclosedDep,
-} from "./core/queue-update.js";
+export { QueueCycleError, QueueUpdate } from "./core/queue-update.js";
 // The pure computation behind `TicketManager.autoCloseEpics`, for a consumer that wants to
 // PREVIEW a run (or apply it through its own persistence) instead of writing files.
 export { EpicAutoClose } from "./core/epic-auto-close.js";

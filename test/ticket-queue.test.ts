@@ -50,7 +50,7 @@ describe("GIVEN the sketch: two running, two chains and loose tickets", () => {
     it("THEN the open ticket waits on its dep, with the queued ticket ahead kept", () => {
         const { state, unclosedDepIds, queuedAheadIds } = entryOf(sketch, "5");
         assert.deepEqual({ state, unclosedDepIds, queuedAheadIds }, {
-            state: "waiting_on_deps",
+            state: "blocked",
             unclosedDepIds: ["4"],
             queuedAheadIds: ["3"],
         });
@@ -232,4 +232,24 @@ describe("GIVEN random stores", () => {
             }
         }
     });
+});
+
+describe("GIVEN a queued ticket with a dep done for the leader L", () => {
+    /** What may start; `leader` goes to the file as written, quotes included. */
+    function nextWithLeaders(depLeader: string, leader: string | undefined): readonly string[] {
+        const dependent: QueueTicketSpec = { id: "t", deps: ["d"], ...(leader === undefined ? {} : { leader }) };
+        return nextOf(queueOf([{ id: "d", status: MERGED_LEADER, leader: depLeader }, dependent], SAME_LEADER));
+    }
+
+    for (const [name, depLeader] of [["the same leader", "L"], ["the same leader with other spaces around the name", '" L "']] as const) {
+        it(`WHEN it has ${name} THEN it may start`, () => {
+            assert.deepEqual(nextWithLeaders(depLeader, "L"), ["t"]);
+        });
+    }
+
+    for (const [name, depLeader, leader] of [["another", "L", "M"], ["no", "L", undefined], ["an empty", "", ""], ["a blank", '" "', '" "']] as const) {
+        it(`WHEN it has ${name} leader THEN it may not start`, () => {
+            assert.deepEqual(nextWithLeaders(depLeader, leader), []);
+        });
+    }
 });

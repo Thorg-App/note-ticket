@@ -104,6 +104,25 @@ Feature: Board
     When I run "ticket board --all"
     Then the output should have "tid_3_e" before "tid_1_e"
 
+  Scenario Outline: A queued ticket with a dep that is <dep status> is listed under "<section>"
+    Given a ticket config in "." with content
+      """
+      {"board": {"sections": [
+        {"title": "Waits on tickets", "where": {"status": ["queued:blocked"]}},
+        {"title": "Queued", "where": {"status": ["queued"]}}]}}
+      """
+    And a ticket exists with ID "tid_2_e" and title "Handed off"
+    And ticket "tid_2_e" has status "queued"
+    And ticket "tid_2_e" depends on "tid_1_e"
+    And ticket "tid_1_e" has status "<dep status>"
+    When I run "ticket board"
+    Then the output should contain "## <section> (1)"
+
+    Examples:
+      | dep status | section          |
+      | open       | Waits on tickets |
+      | closed     | Queued           |
+
   Scenario: A filter flag with a typo is refused
     When I run "ticket board --laeder=bob"
     Then the command should fail

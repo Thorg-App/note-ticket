@@ -1,5 +1,5 @@
 import { FileSystemError } from "../core/file-system-error.js";
-import { QueueCycleError, UnclosedDepsError } from "../core/queue-update.js";
+import { QueueCycleError } from "../core/queue-update.js";
 import { TicketConfigError } from "../core/ticket-config.js";
 import { CorruptTicketFileError } from "../core/ticket-file-error.js";
 import { TicketChangedMeanwhileError, type TicketStore } from "../core/ticket-store.js";
@@ -125,7 +125,7 @@ class Cli {
             // One resolution serves all three `dep` forms: `dep <id> <dep-id>` writes while
             // `tree`/`cycle` only read, but bash applies the identical rule to every form.
             case "dep":
-                return DepCommand.run(stores.forWriteCommand(), args, environment);
+                return DepCommand.run(stores.forWriteCommand(), args);
             // Write commands. `create` is the only one allowed to create the tickets
             // directory (bash WRITE_COMMANDS); the rest require an existing one.
             case "create":
@@ -234,8 +234,8 @@ class Cli {
         if (error instanceof TicketConfigError) {
             return new CliError(error.message);
         }
-        // Likewise a ticket the queue rules refuse: the message says what holds it and what to do.
-        if (error instanceof UnclosedDepsError || error instanceof QueueCycleError) {
+        // Likewise a queue order that would be a cycle: the message says which ticket to move.
+        if (error instanceof QueueCycleError) {
             return new CliError(error.message);
         }
         // Core cannot say how to redo the change; for a command it is to run it again.

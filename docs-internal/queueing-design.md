@@ -1,6 +1,6 @@
 # Queueing as a first-class concept: design
 
-**Queued = ready to start, waits only for a free slot (agent, machine).** Waiting for another ticket's work is `deps`.
+**Queued = handed off: starts at its turn, once its deps are closed.** Waiting for another ticket's work is `deps`.
 The order is computed at read time from three facts on disk: `status: queued`, `queued_behind: [ids]` (optional), and when it was queued. Most tickets need no `queued_behind`. No command ever writes more than one ticket file.
 
 ## Facts checked (live store, 2026-12-21)
@@ -29,7 +29,7 @@ When it starts, its turn is over and yours comes. `next` lists what may start; t
 | `queue B` / `status B queued`, B not queued | removed: B joins by priority and time | C waits for B again |
 | the same, B already queued | unchanged, no write | none |
 | start, close, any done status | removed | C is released |
-| `dep B Y`, Y not closed (B becomes `open`) | kept | C stays behind A, through B |
+| `dep B Y`, Y not closed (B stays `queued`) | kept | C stays behind A, through B |
 | `reopen`, `status B open`, `punted`, custom status | kept | C stays behind A, through B |
 | B's file deleted, or hand edits | - | read rule; at worst C is released early |
 
@@ -45,21 +45,23 @@ When it starts, its turn is over and yours comes. `next` lists what may start; t
 - WHY priority first: `ready` sorts so, and raising a ticket then needs no "front of the queue" command.
 - Rejected: a `queue: <name>` field. A second concept to keep in step; nobody has two resources in one store today.
 
-### 4. The invariant: a queued ticket has no unclosed dependency
+### 4. A queued ticket MAY have an unclosed dependency
+
+No write rule looks at deps; the reader does.
 
 | Path | Behavior |
 | --- | --- |
-| `queue X`, `status X queued`, library `setStatus(X, "queued")` | Refused, nothing written, exit 1 (library: throws `UnclosedDepsError`) |
-| `dep X Y` on a queued X | Dep written. If X then has any unclosed dep: status `open`, same write, a line says so |
-| `create` | Cannot break it (always `open`, no deps). No change |
+| `queue X`, `status X queued`, library `setStatus(X, "queued")` | Queued. The CLI adds `Waits on: <id> [<status>], ...` |
+| `dep X Y` on a queued X | Dep written, X stays `queued` |
 | `promote --to queued` | Refused: `promote` is for finished work |
-| A dep of a queued X is reopened | No write to X. The reader treats X as waiting on deps. X is back at its place when the dep closes |
-| `edit`, hand edits, library `save`, today's 5 tickets | Same reader rule. No migration needed |
+| A dep of a queued X is reopened, `edit`, hand edits, library `save` | Same reader rule |
 
-- **Reader rule:** `status: queued` with an unclosed dep = waiting on deps: `next` never prints it, `queued` prints it with the dep after `<-`, and it does not hold the tickets behind it.
-- **Needed so that the invariant is right in the honk store:** config key `done_statuses_for_same_leader`, default `["closed__merged-leader-master"]`, so no store has to set it. A dep in such a status counts as closed for a ticket with the same non-empty `leader` (a built-in optional field). It applies to `ready`, `blocked`, `show`, `queue`, `queued`, `next`. NOT to `auto-close-epics`. The statuses follow the `done_statuses` rules and MUST NOT also be listed there. Without this rule 7 of 17 live tickets would be refused wrongly.
-- **`commit_ticket_changes`:** `queue` commits. `dep` commits only when it changed the status (action `dep`), because status changes are always committed. A plain `dep`/`undep` still does not commit (existing gap; separate ticket).
-- Rejected: queue X again automatically when its last dep closes. Closing would write other files, and X would need a hidden "wants back" mark. The `dep` output prints the command instead.
+- **Reader rule:** `status: queued` with an unclosed dep = `blocked`: `next` never prints it, `queued` prints it with the dep after `<-`, and it does not hold the tickets behind it. When the last dep closes, X is at its place, with no write to X.
+- **Board:** the `status` value `queued:blocked` selects these tickets. WHY not a new `board` key: a bad `board` makes every command of an older CLI fail; an unknown `status` value only finds no match.
+- **Accepted:** X gains waiting time while it is blocked. `queue X` and then `dep X Y` leaves a moment in which X can start: set deps first.
+- **Needed so that "closed" is right in the honk store:** config key `done_statuses_for_same_leader`, default `["closed__merged-leader-master"]`, so no store has to set it. A dep in such a status counts as closed for a ticket with the same non-empty `leader` (a built-in optional field). It applies to `ready`, `blocked`, `show`, `queue`, `queued`, `next`. NOT to `auto-close-epics`. The statuses follow the `done_statuses` rules and MUST NOT also be listed there.
+- **`commit_ticket_changes`:** `queue` commits; `dep`/`undep` do not (existing gap; separate ticket).
+- Rejected (was the first design): refuse to queue a ticket with an unclosed dep, and let `dep` set it back to `open`. "Handed off" then needed a second status, `waiting_on_deps`, and someone had to queue the ticket again when its deps closed.
 
 ### 5. CLI
 Three commands: `queue` (write; a status wrapper like `start`), `next`, `queued` (lists, like `ready`/`blocked`). No `unqueue`: `start`, `reopen` or any other status leaves the queue.
@@ -77,56 +79,35 @@ tid_5_e [P2][queued] - Title
 $ ticket queued                                        # the `blocked` row; no `<-` = may start now
 tid_5_e [P2][queued] - Title
 tid_7_e [P2][queued] - Title <- [tid_5_e]
-$ ticket dep 7 4                                       # tid_4_e is open
+$ ticket dep 7 4                                       # tid_4_e is open; tid_7_e stays queued
 Added dependency: tid_7_e -> tid_4_e
-Updated tid_7_e -> open: a queued ticket cannot wait on a dependency. When tid_4_e closes: ticket queue tid_7_e --behind tid_5_e tid_6_e
+$ ticket queue 8                                       # tid_8_e depends on tid_4_e
+Updated tid_8_e -> queued
+Waits on: tid_4_e [open]
 ```
-The last hint has `--behind ...` only when `queued_behind` is not empty, and names every unclosed dep. `status X queued` prints the same as `queue X`. `next` and `queued` print nothing and exit 0 when empty; they take `-a`, `-T`, `--<field>`, applied to the RESULT (as `ready`).
+`status X queued` prints the same as `queue X`. `next` and `queued` print nothing and exit 0 when empty; they take `-a`, `-T`, `--<field>`, applied to the RESULT (as `ready`).
 
 Errors (stderr, exit 1, nothing written):
 ```
 Usage: ticket queue <id> [--behind <id> [<id>...]]
 Usage: ticket queued [-a X] [-T X]   (to queue a ticket: ticket queue <id>)          # `queued` with a positional argument
-Error: cannot queue tid_7_e: it waits on tickets that are not closed: tid_4_e [open], tid_9_e [not found]. Queue it when they close, or drop a dependency: ticket undep tid_7_e tid_4_e
 Error: cannot queue tid_2_e behind tid_6_e: tid_6_e is already behind it (tid_6_e -> tid_4_e -> tid_2_e). Move tid_4_e first: ticket queue tid_4_e --behind <other id>, or ticket reopen tid_4_e, then ticket queue tid_4_e
 Error: cannot queue tid_2_e behind itself
 Error: promote cannot set queued: it moves finished work. Use: ticket queue <id>
 ```
-When the ticket to move in the cycle error itself has an unclosed dep, the advice is to remove its `queued_behind` line (`queue` would refuse it).
-Exit 3 as for `status` (saved, not committed). Check order: ids, self, deps, cycle, "already queued".
+Exit 3 as for `status` (saved, not committed). Check order: ids, self, cycle, "already queued".
 Also `ticket set <id> priority <0-4>` (new settable field; other values are refused): how a queued ticket is raised.
 
-**Short help.** Change the `status` text to `queued: see queue; in_progress: worked on now`. After `dep` add:
-```
-  queue <id> [--behind <id>...]
-                            Set status to queued: ready to start, waits only for a free slot (agent, machine).
-                            Refused while a dep is not closed. --behind: its turn comes once those tickets
-                            have STARTED (dep: once they are CLOSED). Without it: by priority, longest queued first
-  next                      Queued tickets that may start now, best first. A slot is free: start the first
-  queued                    All queued tickets in processing order; ` <- [ids]`: what each still waits for
-```
-Anatomy, after the `deps:` line: `queued_behind: ids this queued ticket comes after; each holds it only while itself queued.`
-
-**Full help.** Change the `status` text to `queued: waits only for a free slot (see queue). ready/blocked never pick it up.` After `undep` add:
-```
-  queue <id> [--behind <id> [id...]]  Set status to queued: ready to start, waits only for a free slot. Refused
-                           while a dep is not closed; `dep` on a queued ticket sets it back to open.
-                           --behind replaces queued_behind: <id> may start once those tickets have started
-                           (or left the queue; a ticket they were behind then holds it). Not a dependency
-  next [-a X] [-T X]       List queued tickets that may start now: deps closed, nothing queued ahead. By
-                           priority, then longest queued. The CLI does not know how many slots are free
-  queued [-a X] [-T X]     List all queued tickets in processing order, <- [what each still waits for]
-```
-Also in the full help: `set <id> priority <0-4>`, `next|queued` in the `--<field>` filter list, and the new config key. `docs/cli.md`, `docs/npm-library.md` and CHANGELOG follow.
+Help texts: `src/cli/commands/help.ts`.
 
 ### 6. Library
 New `src/core/ticket-queue.ts` (read) and `src/core/queue-update.ts` (write rules), both pure and exported.
 ```ts
-export type QueueEntryState = "in_progress" | "queued" | "waiting_on_deps";
+export type QueueEntryState = "in_progress" | "queued" | "blocked";
 export interface QueueEntry {
     readonly ticket: Ticket;
     readonly state: QueueEntryState;
-    readonly unclosedDepIds: readonly string[];   // [] unless waiting_on_deps
+    readonly unclosedDepIds: readonly string[];   // [] unless blocked
     readonly queuedAheadIds: readonly string[];   // nearest queued tickets ahead; always earlier in `entries`
 }
 export class TicketQueue {
@@ -135,7 +116,7 @@ export class TicketQueue {
     startable(): readonly Ticket[];               // state queued and queuedAheadIds empty
 }
 ```
-- `QueueUpdate.queued(...)` returns the changed ticket, or undefined for "already queued"; throws `UnclosedDepsError` / `QueueCycleError`. `QueueUpdate.dependencyAdded(...)`. `main.ts` adopts the errors, as it does `CorruptTicketFileError`.
+- `QueueUpdate.queued(...)` returns the changed ticket, or undefined for "already queued"; throws `QueueCycleError`. `main.ts` adopts the error, as it does `CorruptTicketFileError`.
 - `StatusUpdate.applied` removes `queued_behind` for `queued`, `in_progress` and done statuses. A move of an already queued ticket (`--behind`) does not restamp: it keeps its waiting time.
 - `DoneStatuses` gains the same-leader list and `countsAsClosedFor(dependent, dependency)`. `DepGraph.ready`/`blockerIdsOf` use it; `completedEpics` stays strict.
 - `Ticket.queuedBehind`, `Ticket.statusUpdatedIso`, `TicketField.QUEUED_BEHIND` (also in `RESERVED_FIELD_NAMES`).
@@ -163,23 +144,9 @@ export class TicketQueue {
 - **First view:** the first 8 cards (two columns). `initialFitIds` and `structureKey` need the mode: Filter and Queue both have no focus.
 - **Done statuses:** the plugin does not read the store config today. Add `doneStatuses(folder)` to `TicketFileSource`: `TicketStoreRules.forStoreRoot(dirname(realPath(folder)))`. Read on every full load; a broken config = a diagnostic and `DoneStatuses.NONE`. A config edit needs "Reload tickets".
 
-### 8. Agents' rules: two steps, neither inside the library or plugin change
+### 8. Agents' rules
 
-**Step A, BEFORE the library merge (works with today's CLI too):**
-1. Store config: nothing to add, `closed__merged-leader-master` is the CLI's default for `done_statuses_for_same_leader`.
-2. New custom status `waiting_on_deps` = handed off, waits on deps. It keeps the "handed off" signal that `open` would lose; that signal catches stalls like the one of 2026-12-20/21.
-   - `leader.md`, `WORK_QUEUED`: with `deps=` -> `ticket status <id> waiting_on_deps`; with `walk=` -> `ticket status <id> queued`. After `ticket dep` on a queued task: `waiting_on_deps` again.
-   - `coordinator.md`: deps done but the walk hold applies -> `ticket status <id> queued`. `overall.md`: add it to the status list.
-3. Scripts, with tests and `help.md`: treat `waiting_on_deps` like `queued` in `_honk.agent.task.stuck_lines_of` (the dependents filter and the `queued_deps_done` case), in `_honk.agent.watchdog.idle_leader_lines`, and in the guard's "stays queued" text. Without this, both checks miss every task that waits on deps.
-4. Running agents have the old rules in context: one message to `coordinator` and the leaders at the library merge.
-
-**Risk of the refusal:** a leader with old rules gets an error that says what to do, and the ticket keeps its old status. The board still holds the task. Low.
-
-**Step B, follow-up ticket after the merge:** the order of tasks held for a walk slot moves to tickets.
-- Coordinator: hold -> `ticket queue <id>`; slot free -> the first row of `ticket next`; `position=[N]` = its line in `ticket queued`; raise -> `ticket set <id> priority <N>`. Leaders give their own order with `--behind`.
-- The board drops "Held for a walk slot, in order". It **keeps** what is not a ticket fact: waits on an event ("until router release"), "Never start", waiting merge mechanics, the merge slot, reasons. `runner_queue.md` (runs, not tickets) stays.
-- **Watchdog, in the same commit:** today `idle_leader_with_open_work` flags a `queued` task that the board does not name, so it would flag every one. Stop counting `queued` there; add `queue_startable=[ids]` when `ticket next` is not empty and `walk_capacity.hold` says no.
-- WHY not now: it changes the coordinator's core loop and a watchdog check. It should come after the CLI has run live.
+They live with the agent team, not in this repo. The tool knows no role.
 
 ## Worked examples (tests)
 
@@ -188,18 +155,16 @@ Notation: `X q` queued, `ip` in progress, `<A` queued_behind A, `dep A`. Same pr
 1. **Sketch:** 1 ip, 2 ip, 3 q, 4 q <3, 5 open <3 dep 4, 6 q, 7 q, 8 q -> order 1 2 3 4 5 6 7 8; next = 3, 6, 7, 8. Cells: 1 bottom right, 4 top right, 5 bottom left, 8 top left.
 2. **Common line:** a q P2, b q P2, c q P1, no `queued_behind` -> next = c, a, b.
 3. **Capacity over 1:** a q, b q <a. Start a -> next = b while a still runs.
-4. **Leaves by dep:** a q, b q <a, c q <b. `dep b y` (y open) -> b is `open`, keeps `[a]`; c is held by a; next = a. Exit 0, one file written.
-5. **Comes back:** then y closes, `queue b` -> `queued_behind` removed; next = a, b; c is held by b. No cycle.
+4. **Blocked by dep:** a q, b q <a, c q <b. `dep b y` (y open) -> b stays `queued`, keeps `[a]`, is blocked; c is held by a; next = a. Exit 0, one file written.
+5. **Comes back:** then y closes -> b's file unchanged; next = a; b is held by a, c by b.
 6. **Cycle refused:** c q <b, b q. `queue b --behind c` -> exit 1, both files unchanged.
 7. **Cycle on disk:** a q <b, b q <a, c q P0 <a, d q -> order d a c b; next = d, a.
 8. **Dep reopened:** x closed, a q dep x, b q <a. `reopen x` -> a's file unchanged; next = b; `queued` prints b, then `a ... <- [x]`. Close x -> next = a; b is held by a again.
-9. **Same leader:** d `closed__merged-leader-master` leader L; t dep d. `queue t` works with leader L; with another or no leader: refused.
+9. **Same leader:** d `closed__merged-leader-master` leader L; t dep d. t queued is in `next` with leader L; with another or no leader: blocked.
 10. **Unknown ids:** c q <ghost -> next = c. e q dep ghost -> never in next, last in `queued`, `<- [ghost]`.
 
 ## Double-check by the human
 
 1. **Release on start, not on close** (Decision 1).
 2. **Priority beats queue time** among tickets without `--behind` (Decision 3). Alternative: pure first-in, first-out.
-3. **A ticket put back to `open` by a new dep is not queued again automatically** when the dep closes (Decision 4).
-4. **New config key** for "done for the same leader" (Decision 4): beyond the ask, but the invariant is wrong for 7 of 17 live tickets without the rule.
-5. **New honk status `waiting_on_deps`**, and moving the order off the board as a follow-up (Decision 8).
+3. **New config key** for "done for the same leader" (Decision 4): beyond the ask, but 7 of 17 live tickets are blocked wrongly without the rule.

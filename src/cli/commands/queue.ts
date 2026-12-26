@@ -1,3 +1,4 @@
+import { DepGraph } from "../../core/dep-graph.js";
 import { QueueUpdate } from "../../core/queue-update.js";
 import { LINE_SEPARATOR } from "../../core/text.js";
 import { type Ticket, TICKET_STATUS_QUEUED } from "../../core/ticket.js";
@@ -13,8 +14,8 @@ const COMMAND = "queue";
 const BEHIND_FLAG = "--behind";
 
 /**
- * `queue <id> [--behind <id>...]`: hand a ticket that is ready to start to the queue. The rules
- * (and their refusals) are core's `QueueUpdate`; `status <id> queued` goes through `apply` too,
+ * `queue <id> [--behind <id>...]`: hand a ticket to the queue, open dependencies or not. The rules
+ * (and their refusal) are core's `QueueUpdate`; `status <id> queued` goes through `apply` too,
  * so the two can never differ.
  */
 export class QueueCommand {
@@ -49,13 +50,15 @@ export class QueueCommand {
             environment.clock.nowIso(),
             rules.doneStatuses,
         );
+        const waitsOnLines = QueueCommand.waitsOnLines(ticket, DepGraph.build(tickets, rules.doneStatuses));
         if (updated === undefined) {
-            process.stdout.write(`Already queued: ${ticket.id}${QueueCommand.behindText(ticket)}${LINE_SEPARATOR}`);
+            QueueCommand.print([`Already queued: ${ticket.id}${QueueCommand.behindText(ticket)}`, ...waitsOnLines]);
             return ExitCode.SUCCESS;
         }
         store.save(updated);
-        const lines = [
+        QueueCommand.print([
             `Updated ${ticket.id} -> ${TICKET_STATUS_QUEUED}${QueueCommand.behindText(updated)}`,
+            ...waitsOnLines,
             ...new Set(
                 behind
                     .filter((ahead) => ahead.status !== TICKET_STATUS_QUEUED)
@@ -64,9 +67,20 @@ export class QueueCommand {
                             `Note: ${ahead.id} is ${ahead.status}, not queued, so it does not hold ${ticket.id} back`,
                     ),
             ),
-        ];
-        process.stdout.write(lines.map((line) => `${line}${LINE_SEPARATOR}`).join(""));
+        ]);
         return TicketChangeCommit.after(rules, updated, commitAction, environment);
+    }
+
+    /** `Waits on: a [open], ghost [not found]`: the unclosed deps that keep it from starting; `[]` without one. */
+    private static waitsOnLines(ticket: Ticket, graph: DepGraph): readonly string[] {
+        const unclosedDepIds = [...new Set(graph.blockerIdsOf(ticket.id))];
+        return unclosedDepIds.length === 0
+            ? []
+            : [`Waits on: ${unclosedDepIds.map((id) => `${id} [${graph.get(id)?.status ?? "not found"}]`).join(", ")}`];
+    }
+
+    private static print(lines: readonly string[]): void {
+        process.stdout.write(lines.map((line) => `${line}${LINE_SEPARATOR}`).join(""));
     }
 
     /** `, behind [a, b]`, or nothing for a ticket without `queued_behind`. */

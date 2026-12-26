@@ -3,11 +3,10 @@ import { describe, it } from "node:test";
 
 import { CustomTicketStatusParser } from "../src/core/custom-ticket-status.js";
 import { DoneStatuses } from "../src/core/done-statuses.js";
-import { QueueCycleError, QueueUpdate, UnclosedDepsError } from "../src/core/queue-update.js";
+import { QueueCycleError, QueueUpdate } from "../src/core/queue-update.js";
 import { StatusUpdate } from "../src/core/status-update.js";
 import { Ticket, type TicketStatus } from "../src/core/ticket.js";
-import { TicketQueue } from "../src/core/ticket-queue.js";
-import { idsOf, type QueueTicketSpec, ticketsOf } from "./queue-fixtures.js";
+import { type QueueTicketSpec, ticketsOf } from "./queue-fixtures.js";
 
 const NOW = "2026-12-21T12:00:00Z";
 const MERGED_LEADER = CustomTicketStatusParser.of("closed__merged-leader-master");
@@ -54,41 +53,10 @@ describe("QueueUpdate.queued", () => {
         assert.deepEqual([moved?.queuedBehind, moved?.statusUpdatedIso], [["a"], stamp]);
     });
 
-    it("GIVEN unclosed deps THEN it is refused, naming each with its status", () => {
-        const specs = [{ id: "a", status: "open", deps: ["x", "ghost", "y"] }, { id: "x", status: "open" }, { id: "y", status: MERGED }];
-        assert.throws(() => queued(specs, "a"), new UnclosedDepsError("a", [
-            { id: "x", status: "open" },
-            { id: "ghost", status: undefined },
-        ]));
+    it("GIVEN an unclosed dep THEN it is queued all the same", () => {
+        const specs = [{ id: "a", status: "open", deps: ["x", "ghost"] }, { id: "x", status: "open" }];
+        assert.equal(queued(specs, "a")?.status, "queued");
     });
-
-    it("GIVEN only unknown deps THEN the error does not advise undep, which cannot find them", () => {
-        assert.throws(() => queued([{ id: "a", status: "open", deps: ["ghost"] }], "a"), {
-            message:
-                "cannot queue a: it waits on tickets that are not closed: ghost [not found]. " +
-                "Remove the unknown ids from the deps line of its file",
-        });
-    });
-
-    it("GIVEN a dep done for the same leader THEN it is queued", () => {
-        const specs = [{ id: "d", status: MERGED_LEADER, leader: "L" }, { id: "t", status: "open", deps: ["d"], leader: "L" }];
-        assert.equal(queued(specs, "t")?.status, "queued");
-    });
-
-    it("GIVEN a dep done for the same leader with other spaces around the name THEN it is queued", () => {
-        const specs = [{ id: "d", status: MERGED_LEADER, leader: '" L "' }, { id: "t", status: "open", deps: ["d"], leader: "L" }];
-        assert.equal(queued(specs, "t")?.status, "queued");
-    });
-
-    for (const [name, dLeader, tLeader] of [["another", "L", "M"], ["no", "L", undefined], ["an empty", "", ""], ["a blank", '" "', '" "']] as const) {
-        it(`GIVEN a dep done for a leader and a ticket with ${name} leader THEN it is refused`, () => {
-            const specs: QueueTicketSpec[] = [
-                { id: "d", status: MERGED_LEADER, leader: dLeader },
-                { id: "t", status: "open", deps: ["d"], ...(tLeader === undefined ? {} : { leader: tLeader }) },
-            ];
-            assert.throws(() => queued(specs, "t"), UnclosedDepsError);
-        });
-    }
 
     it("GIVEN itself as the one ahead THEN it is refused", () => {
         assert.throws(() => queued([{ id: "a" }], "a", ["a"]), { message: "cannot queue a behind itself" });
@@ -99,57 +67,9 @@ describe("QueueUpdate.queued", () => {
         assert.throws(() => queued(specs, "b", ["c"]), new QueueCycleError("b", ["c", "m", "b"]));
     });
 
-    it("GIVEN the ticket directly behind it waits on a dep THEN the error does not advise queue, which would refuse", () => {
-        const specs = [{ id: "b" }, { id: "c", status: "open", behind: ["b"], deps: ["y"] }, { id: "y", status: "open" }];
-        assert.throws(() => queued(specs, "b", ["c"]), {
-            message:
-                "cannot queue b behind c: c is already behind it (c -> b). c waits on a dependency, so it cannot be " +
-                "queued elsewhere: remove the queued_behind line from its file (ticket edit c)",
-        });
-    });
-
     it("GIVEN a cycle among OTHER tickets on disk THEN the check still ends", () => {
         const specs = [{ id: "a", behind: ["b"] }, { id: "b", behind: ["a"] }, { id: "c" }];
         assert.deepEqual(queued(specs, "c", ["a"])?.queuedBehind, ["a"]);
-    });
-});
-
-describe("QueueUpdate.dependencyAdded", () => {
-    // GIVEN the chain a <- b <- c, all queued, and an open y that b now depends on
-    const tickets = ticketsOf([{ id: "a" }, { id: "b", behind: ["a"] }, { id: "c", behind: ["b"] }, { id: "y", status: "open" }]);
-    const withDep = find(tickets, "b").withArrayField("deps", ["y"]);
-    const addition = QueueUpdate.dependencyAdded(withDep, tickets, NOW, DONE);
-    const storeAfter = tickets.map((ticket) => (ticket.id === "b" ? addition.ticket : ticket));
-
-    it("THEN the ticket is open and keeps queued_behind", () => {
-        assert.deepEqual([addition.ticket.status, addition.ticket.queuedBehind], ["open", ["a"]]);
-    });
-
-    it("THEN the deps that did it are named", () => {
-        assert.deepEqual(addition.leftQueueForDepIds, ["y"]);
-    });
-
-    it("THEN the ticket behind it is held by the one ahead of it", () => {
-        const entry = TicketQueue.build(storeAfter, DONE).entries.find(({ ticket }) => ticket.id === "c");
-        assert.deepEqual(entry?.queuedAheadIds, ["a"]);
-    });
-
-    it("WHEN y closes and b is queued again THEN it holds c again and only a may start with it", () => {
-        const closed = storeAfter.map((ticket) => (ticket.id === "y" ? ticket.withField("status", "closed") : ticket));
-        const back = QueueUpdate.queued(find(closed, "b"), closed, [], NOW, DONE) as Ticket;
-        const queue = TicketQueue.build(closed.map((ticket) => (ticket.id === "b" ? back : ticket)), DONE);
-        const c = queue.entries.find(({ ticket }) => ticket.id === "c");
-        assert.deepEqual([idsOf(queue.startable()), c?.queuedAheadIds], [["a", "b"], ["b"]]);
-    });
-
-    it("GIVEN a closed dep THEN the ticket stays queued", () => {
-        const store = ticketsOf([{ id: "a", deps: ["y"] }, { id: "y", status: "closed" }]);
-        assert.equal(QueueUpdate.dependencyAdded(find(store, "a"), store, NOW, DONE).ticket.status, "queued");
-    });
-
-    it("GIVEN a ticket that is not queued THEN its status does not change", () => {
-        const store = ticketsOf([{ id: "a", status: "in_progress", deps: ["y"] }]);
-        assert.equal(QueueUpdate.dependencyAdded(find(store, "a"), store, NOW, DONE).ticket.status, "in_progress");
     });
 });
 

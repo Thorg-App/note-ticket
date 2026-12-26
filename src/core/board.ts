@@ -23,6 +23,13 @@ const DUE = "due";
 const LATER = "later";
 type DateWord = typeof DUE | typeof LATER;
 
+/**
+ * A `where` value for `status`: a queued ticket with an unclosed dependency.
+ * WHY this spelling: a CLI that does not know the value just finds no match, while a new `board`
+ * key would make every command of it fail. No stored status can hold a `:`.
+ */
+const STATUS_QUEUED_BLOCKED = `${TICKET_STATUS_QUEUED}:blocked`;
+
 /** Length of `2026-12-23` in an ISO timestamp. */
 const ISO_DATE_LENGTH = 10;
 
@@ -108,22 +115,23 @@ export class BoardLayout {
      */
     filledWith(shown: readonly Ticket[], all: readonly Ticket[], doneStatuses: DoneStatuses, nowIso: string): Board {
         const today = nowIso.slice(0, ISO_DATE_LENGTH);
+        const queuedEntries = TicketQueue.build(all, doneStatuses).entries.filter(
+            ({ ticket }) => ticket.status === TICKET_STATUS_QUEUED,
+        );
+        const queuePositions = new Map(queuedEntries.map(({ ticket }, position) => [ticket.id, position]));
+        const blockedIds = new Set(
+            queuedEntries.filter(({ state }) => state === "blocked").map(({ ticket }) => ticket.id),
+        );
         const placed = new Map<BoardSection, Ticket[]>(this.sections.map((section) => [section, []]));
         const unplaced: Ticket[] = [];
         for (const ticket of shown) {
-            const section = this.sections.find((candidate) => BoardLayout.fits(ticket, candidate, today));
+            const section = this.sections.find((candidate) => BoardLayout.fits(ticket, candidate, today, blockedIds));
             if (section !== undefined) {
                 placed.get(section)?.push(ticket);
             } else if (!doneStatuses.meansWorkIsOver(ticket.status)) {
                 unplaced.push(ticket);
             }
         }
-        const queuePositions = new Map(
-            TicketQueue.build(all, doneStatuses)
-                .entries.map((entry, index) => [entry.ticket, index] as const)
-                .filter(([ticket]) => ticket.status === TICKET_STATUS_QUEUED)
-                .map(([ticket, index]) => [ticket.id, index]),
-        );
         return {
             sections: this.sections.map((section) => ({
                 section,
@@ -133,11 +141,19 @@ export class BoardLayout {
         };
     }
 
-    private static fits(ticket: Ticket, section: BoardSection, today: string): boolean {
+    private static fits(
+        ticket: Ticket,
+        section: BoardSection,
+        today: string,
+        blockedIds: ReadonlySet<string>,
+    ): boolean {
         return section.where.every(({ field, test, isList }) => {
             if (isList) {
                 const items = ticket.arrayField(field);
                 return (items.length === 0 ? [NO_VALUE] : items).some((item) => test.includes(item));
+            }
+            if (field === TicketField.STATUS && blockedIds.has(ticket.id) && test.includes(STATUS_QUEUED_BLOCKED)) {
+                return true;
             }
             const value = field === TicketField.PRIORITY ? ticket.priority : ticket.textField(field);
             if (test === DUE) {

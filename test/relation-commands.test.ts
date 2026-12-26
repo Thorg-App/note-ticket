@@ -4,11 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { FixedClock } from "../src/core/clock.js";
 import { Ticket } from "../src/core/ticket.js";
 import { TicketStore } from "../src/core/ticket-store.js";
 import { UsageError } from "../src/cli/cli-error.js";
-import { CommandEnvironment } from "../src/cli/command-environment.js";
 import { DepCommand } from "../src/cli/commands/dep.js";
 import { LinkClosure, LinkCommand } from "../src/cli/commands/link.js";
 import { UndepCommand } from "../src/cli/commands/undep.js";
@@ -16,8 +14,6 @@ import { UnlinkCommand } from "../src/cli/commands/unlink.js";
 
 /** No tickets directory is opened by these tests — every case fails before the store. */
 const UNUSED_STORE = new TicketStore("/nonexistent-tickets-dir");
-
-const ENVIRONMENT = new CommandEnvironment("tk", new FixedClock("2026-01-01T00:00:00Z"));
 
 const DEP_USAGE = [
     "Usage: ticket dep <id> <dependency-id>",
@@ -108,11 +104,11 @@ describe("LinkClosure", () => {
 
 describe("relation command argument handling", () => {
     it("prints bash's three-line dep usage block when the dependency id is missing", () => {
-        assert.deepEqual(usageLinesOf(() => DepCommand.run(UNUSED_STORE, ["some-id"], ENVIRONMENT)), DEP_USAGE);
+        assert.deepEqual(usageLinesOf(() => DepCommand.run(UNUSED_STORE, ["some-id"])), DEP_USAGE);
     });
 
     it("prints the dep usage block for a bare dep", () => {
-        assert.deepEqual(usageLinesOf(() => DepCommand.run(UNUSED_STORE, [], ENVIRONMENT)), DEP_USAGE);
+        assert.deepEqual(usageLinesOf(() => DepCommand.run(UNUSED_STORE, [])), DEP_USAGE);
     });
 
     it("names the literal `ticket` in undep's usage line, as bash does", () => {

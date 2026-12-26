@@ -21,7 +21,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `sync-git.ts` / `sync-workspace.ts` / `sync-session.ts` — a sync's git calls (time limit, no prompts), its lock, request and state files in `<git dir>/ticket-sync/`, and one process's turn (`runNow`, `runInBackground`)
 - `ticket-store-rules.ts` — `TicketStoreRules.forStoreRoot()`: the store root's config rules (`fields`, `tags_required`, `default_assignee_from_git`, `commit_ticket_changes`, `sync_ticket_changes`, `done_statuses`, `done_statuses_for_same_leader`, `plain_close_refused_for_tags`); absent keys = `NONE` = the defaults
 - `field-schema.ts` — `FieldSchema`: a declared field's type, limits and help line; the ONE check for `create`, `set` and `check`
-- `board.ts` — `BoardLayout` (the config's `board`) and `filledWith()`: each ticket in the first section it fits. Knows no role: sections are config
+- `board.ts` — `BoardLayout` (the config's `board`) and `filledWith()`: each ticket in the first section it fits. Knows no role: sections are config. `status` value `queued:blocked` = queued with an unclosed dep
 - `done-statuses.ts` — `DoneStatuses`: `closed` + the config's `done_statuses` count as closed. `DepGraph.build`, `EpicAutoClose` and `StatusUpdate` REQUIRE one (a forgotten config is a compile error); `Ticket.isClosed` stays literal `closed`. `countsAsClosedFor(dependent, dependency)` adds the same-leader statuses; `isClosed`/`completedEpics` stay strict
 - `commit-promotion.ts` — `CommitPromotion.verdictFor()`: are a ticket's `<repo dir>:<sha>` entries all in a ref (merged / not-merged / no-entries / problems). Git behind the `CommitAncestryProbe` seam (`Git.commitAncestry`)
 - `created-from-dir.ts` — `CreatedFromDir.of()`: `create`'s `created_from_dir` (cwd relative to the store root or redirecting folder, POSIX, `.` at root, absolute when outside); `inGitRepo()` for the global config; both paths realpath'd
@@ -38,7 +38,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `text.ts` — `LINE_SEPARATOR`; import it rather than re-declaring `"\n"` in a seventh module
 - `dep-graph.ts` — `DepGraph`: ready/blocked, completed epics, cycles, dependency-tree layout rows. `ready` excludes `type: epic` (divergence #23); `completedEpics()` is one round of "epic with >=1 dep, all closed"
 - `ticket-queue.ts` — `TicketQueue`: the processing order, computed at READ time. A command MUST NOT rewrite the tickets behind the one it changes
-- `queue-update.ts` — `QueueUpdate`: the ONE way into `queued` (refuses an unclosed dep or a cycle; throws, `main.ts` adopts), and `dep` on a queued ticket
+- `queue-update.ts` — `QueueUpdate`: the ONE way into `queued` (refuses only a cycle; throws, `main.ts` adopts). Open deps are no refusal: `TicketQueue` holds such a ticket
 - `epic-auto-close.ts` — `EpicAutoClose.closedEpics()`: the pure auto-close run, iterated to a FIXED POINT so the command is idempotent. Shared by CLI `auto-close-epics` and `TicketManager.autoCloseEpics`
 - `ticket-relations.ts` — `TicketRelation.DEPENDENCY`/`.LINK`: the add/remove/membership rules for the `deps` and `links` id arrays, shared by `dep`/`undep`/`link`/`unlink`
 - `new-ticket.ts` — `CreateOptions` (raw new-ticket values) + `CreateOptionsDefaults` (the one place the defaults live) + `NewTicketFacts` + `NewTicketDocument` (the file a new ticket starts life as, key order = contract). Pure; shared by CLI `create` and `TicketManager.create`
@@ -63,7 +63,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `commands/add-note.ts` — the ONLY write that APPENDS bytes (`TicketStore.appendTo`) instead of rewriting through `save`, because bash used `>>` and a rename would replace a symlinked ticket with a regular file. The note layout is core's `ticket-note.ts`; `NoteText` is the argument/stdin/TTY choice
 - `row-limit.ts` — `closed`'s `--limit=`; a plain count only (bash forwarded it to `head -n`)
 - `jq.ts` — spawns the external `jq` for `query <filter>`; jq stays a real dependency, never reimplemented
-- `ticket-change-commit.ts` — `commit_ticket_changes` after `create`/`set`/`queue`/status commands/`promote`, and a `dep` that changed the status; a failed commit warns and exits `ExitCode.TICKET_COMMIT_FAILED`
+- `ticket-change-commit.ts` — `commit_ticket_changes` after `create`/`set`/`queue`/status commands/`promote`; a failed commit warns and exits `ExitCode.TICKET_COMMIT_FAILED`
 - `plain-close-refusal.ts` — `plain_close_refused_for_tags`' user-facing text, shared by `status`/`close` (error) and `promote` (warning)
 - `declared-field-flag.ts` — `--<field>` spelling of declared fields and the one-line value rule (create, `set`, list filters)
 - `background-sync.ts` — `sync_ticket_changes` after any command: warns about the last failure, starts the detached one-shot sync process

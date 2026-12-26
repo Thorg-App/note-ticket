@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+- `queued` now means handed off: the ticket starts at its turn, once its dependencies are closed. `queue` and `status <id> queued` accept a ticket with a dependency that is not closed and print `Waits on: <id> [<status>]`. `dep` on a queued ticket keeps it queued, and no longer commits. `next` offers the ticket when the last dependency closes.
+- **Breaking (library):** `QueueEntryState` `"waiting_on_deps"` is now `"blocked"`. Removed: `UnclosedDepsError`, `UnclosedDep`, `DependencyAddition`, `QueueUpdate.dependencyAdded`, and the third parameter of `QueueCycleError`. `setStatus(id, "queued")` no longer throws for a dependency that is not closed.
+
+### Added
+- `board`: a section MAY select `"status": ["queued:blocked"]`, the queued tickets with a dependency that is not closed.
+
 ## [0.1.7] - 2026-12-25
 
 ### Added

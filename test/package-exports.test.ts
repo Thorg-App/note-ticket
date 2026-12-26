@@ -14,10 +14,8 @@ import { describe, it } from "node:test";
 import * as pkg from "../src/index.js";
 import type {
     BlockedTicket,
-    DependencyAddition,
     QueueEntry,
     QueueEntryState,
-    UnclosedDep,
     Clock,
     CreateOptions,
     DepCycle,
@@ -64,7 +62,6 @@ const EXPORTED_VALUES = [
     "TicketQueue",
     "QueueUpdate",
     "QueueCycleError",
-    "UnclosedDepsError",
     "TicketsDirectory",
     "TicketId",
     "IdResolver",
@@ -96,10 +93,8 @@ describe("package entry point", () => {
         // just something for the test runner to count.
         const named: {
             blocked?: BlockedTicket;
-            dependencyAddition?: DependencyAddition;
             queueEntry?: QueueEntry;
             queueEntryState?: QueueEntryState;
-            unclosedDep?: UnclosedDep;
             clock?: Clock;
             createOptions?: CreateOptions;
             cycle?: DepCycle;

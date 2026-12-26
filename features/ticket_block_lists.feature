@@ -39,10 +39,10 @@ Feature: List fields saved as YAML block lists
     Then the output should contain "blk-001"
     And the output should contain "<- [blk-002]"
 
-  Scenario: A block-form dep refuses queue
+  Scenario: queue names a block-form dep that is not closed
     When I run "ticket queue blk-001"
-    Then the command should fail
-    And stderr should contain "blk-002 [open]"
+    Then the command should succeed
+    And the output should contain "Waits on: blk-002 [open]"
 
   Scenario: A block-form dep on a queued ticket keeps it out of next
     Given ticket "blk-001" has status "queued"

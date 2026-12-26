@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { FixedClock } from "../src/core/clock.js";
 import { CustomTicketStatusParser } from "../src/core/custom-ticket-status.js";
-import { UnclosedDepsError } from "../src/core/queue-update.js";
+import { DepGraph } from "../src/core/dep-graph.js";
+import { DoneStatuses } from "../src/core/done-statuses.js";
 import { TICKET_ID_COUNTER_URL_ENV } from "../src/core/ticket-id-counter.js";
 import { FileTicketManager, TICKET_ID_COUNTER_WARNING_TYPE } from "../src/lib/file-ticket-manager.js";
 import { TICKET_CONFIG_RELATIVE_PATH } from "../src/core/ticket-config.js";
@@ -119,13 +120,14 @@ describe("FileTicketManager.get with a digit-only id", () => {
 });
 
 describe("FileTicketManager with a YAML block list", () => {
-    it("GIVEN block-form deps THEN setStatus queued refuses the unclosed one", () => {
+    it("GIVEN block-form deps WHEN it is queued THEN the unclosed one still blocks it", () => {
         const manager = managerOf();
         mkdirSync(manager.ticketsDir, { recursive: true });
         const blockDeps = ticketFileOf(ID_A, "Work").replace("status: open", `status: open\ndeps:\n  - ${ID_B}`);
         writeFileSync(join(manager.ticketsDir, "work.md"), blockDeps);
         writeFileSync(join(manager.ticketsDir, "other.md"), ticketFileOf(ID_B, "Other"));
-        assert.throws(() => manager.setStatus(ID_A, "queued"), UnclosedDepsError);
+        manager.setStatus(ID_A, "queued");
+        assert.deepEqual(DepGraph.build(manager.list(), DoneStatuses.NONE).blockerIdsOf(ID_A), [ID_B]);
     });
 });
 
@@ -297,10 +299,10 @@ describe("FileTicketManager.setStatus queued", () => {
         assert.deepEqual([manager.get(ID_A).status, manager.get(ID_A).statusUpdatedIso], ["queued", NOW]);
     });
 
-    it("GIVEN an unclosed dep THEN it throws UnclosedDepsError and writes nothing", () => {
+    it("GIVEN an unclosed dep THEN it is queued and keeps the dep", () => {
         const manager = managerWith({ deps: [ID_B] });
-        assert.throws(() => manager.setStatus(ID_A, "queued"), UnclosedDepsError);
-        assert.equal(manager.get(ID_A).status, "open");
+        manager.setStatus(ID_A, "queued");
+        assert.deepEqual([manager.get(ID_A).status, manager.get(ID_A).deps], ["queued", [ID_B]]);
     });
 
     it("GIVEN a ticket that is already queued THEN it keeps its stamp", () => {

@@ -11,13 +11,13 @@ import { DepGraph, TicketOrder } from "./dep-graph.js";
 import type { DoneStatuses } from "./done-statuses.js";
 import { type Ticket, TICKET_STATUS_IN_PROGRESS, TICKET_STATUS_PUNTED, TICKET_STATUS_QUEUED } from "./ticket.js";
 
-/** `waiting_on_deps` wins over `queued`: a queued ticket with an unclosed dep cannot start. */
-export type QueueEntryState = "in_progress" | "queued" | "waiting_on_deps";
+/** `blocked` wins over `queued`: a queued ticket with an unclosed dep cannot start. */
+export type QueueEntryState = "in_progress" | "queued" | "blocked";
 
 export interface QueueEntry {
     readonly ticket: Ticket;
     readonly state: QueueEntryState;
-    /** Dependencies that are not closed, unknown ids included; `[]` unless `waiting_on_deps`. */
+    /** Dependencies that are not closed, unknown ids included; `[]` unless `blocked`. */
     readonly unclosedDepIds: readonly string[];
     /** The nearest queued tickets ahead of this one; always earlier in `TicketQueue.entries`. */
     readonly queuedAheadIds: readonly string[];
@@ -105,7 +105,7 @@ class QueueMembership {
             return { ticket, state: "in_progress", unclosedDepIds: [], queuedAheadIds };
         }
         const unclosedDepIds = this.unclosedDepIdsOf(ticket);
-        const state = unclosedDepIds.length === 0 ? "queued" : "waiting_on_deps";
+        const state = unclosedDepIds.length === 0 ? "queued" : "blocked";
         return { ticket, state, unclosedDepIds, queuedAheadIds };
     }
 

@@ -69,9 +69,9 @@ Usage: ${cmd} <command> [args]
                             queued: see queue; in_progress: worked on now
   dep <id> <dep-id>         <id> depends on <dep-id>. undep <id> <dep-id> removes it
   queue <id> [--behind <id>...]
-                            Set status to queued: ready to start, waits only for a free slot (agent, machine).
-                            Refused while a dep is not closed. --behind: its turn comes once those tickets
-                            have STARTED (dep: once they are CLOSED). Without it: by priority, longest queued first
+                            Set status to queued: handed off, starts at its turn once its deps are closed (they
+                            may still be open now). --behind: its turn comes once those tickets have STARTED
+                            (dep: once they are CLOSED). Without it: by priority, longest queued first
   next                      Queued tickets that may start now, best first. A slot is free: start the first
   queued                    All queued tickets in processing order; \` <- [ids]\`: what each still waits for
   link <id> <id> [id...]    Link tickets both ways. unlink <id> <id> removes it
@@ -157,7 +157,7 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
                            one in "done_statuses_for_same_leader" (default:
                            closed__merged-leader-master) counts as closed only for tickets
                            with the same leader.
-                           queued: waits only for a free slot (see queue). ready/blocked never pick it up.
+                           queued: handed off, not started (see queue). ready/blocked never pick it up.
                            A custom name within 1 edit of a built-in (queud) is refused
   profile <id> <profile>   Set processing profile (standard|higher)
   set <id> <field> [value] Set assignee, leader or a field the store's ticket_config.json
@@ -179,8 +179,8 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
   dep tree [--full] <id>   Show dependency tree (--full disables dedup)
   dep cycle                Find dependency cycles in open tickets
   undep <id> <dep-id>      Remove dependency
-  queue <id> [--behind <id> [id...]]  Set status to queued: ready to start, waits only for a free slot. Refused
-                           while a dep is not closed; \`dep\` on a queued ticket sets it back to open.
+  queue <id> [--behind <id> [id...]]  Set status to queued: handed off. It starts at its turn, once its
+                           deps are closed; \`dep\` on a queued ticket keeps it queued.
                            --behind replaces queued_behind: <id> may start once those tickets have started
                            (or left the queue; a ticket they were behind then holds it). Not a dependency
   next [-a X] [-T X]       List queued tickets that may start now: deps closed, nothing queued ahead. By

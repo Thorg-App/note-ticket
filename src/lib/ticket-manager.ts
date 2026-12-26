@@ -63,8 +63,6 @@ export interface TicketManager {
      * `queued` is the exception: a ticket that is already queued is returned unchanged and not
      * written, because the stamp is its place in the queue (`TicketQueue`).
      *
-     * @throws UnclosedDepsError for `queued` on a ticket with a dependency that is not closed;
-     *   nothing is written.
      * @throws PlainCloseRefusedError for `closed` on a ticket carrying a tag the store's
      *   `plain_close_refused_for_tags` lists; nothing is written.
      */

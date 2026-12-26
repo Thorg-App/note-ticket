@@ -213,16 +213,16 @@ Without them every command behaves as described elsewhere on this page.
   `Error: this ticket store requires tags: pass --tags a,b (set in <config>)`.
 - `default_assignee_from_git` (default `true`): `false` makes `create` without `-a` write no `assignee` line.
 - `commit_ticket_changes` (default `false`): after `create`, `set`, `queue`, `start`, `close`, `reopen`
-  and `status` succeed, and after a `dep` that changed the status of a queued ticket, the ONE ticket file is committed in the git repo that holds it. Your
+  and `status` succeed, the ONE ticket file is committed in the git repo that holds it. Your
   index is left alone: other staged files stay staged and uncommitted, unstaged changes stay
   unstaged. Hooks run. The message is `$TICKET_COMMIT_PREFIX` (optional env var, e.g.
   `[mechanic-7] `) followed by `ticket: <action> <id> "<title>"`, where `<action>` is `create`,
-  `set <field>=<value>`, `queue`, `dep`, `start`, `close`, `reopen` or `status <status>`. No change, no commit. While another git process holds the index or HEAD lock (parallel
+  `set <field>=<value>`, `queue`, `start`, `close`, `reopen` or `status <status>`. No change, no commit. While another git process holds the index or HEAD lock (parallel
   writers), the commit retries for up to 60 s.
   - The commit fails (a hook refuses, the file is git-ignored, ...): the ticket change stays
     written, a `Warning: ...` with git's output goes to stderr, and the exit code is **3**.
   - The ticket is not in a git repo: a warning, no commit, exit 0.
-  - `add-note`, `edit` and a `dep` that changes no status do not commit.
+  - `add-note`, `edit`, `dep` and `undep` do not commit.
 - `sync_ticket_changes` (default `false`): share ticket changes in the background, see [Sync](#sync). Works
   with or without `commit_ticket_changes`, which adds one commit per change with its own message.
 - `done_statuses` (default none): custom statuses that count as closed. Each entry MUST follow
@@ -287,6 +287,8 @@ store's config names. Without a `board` key it fails and says so. An unknown arg
   field of type `date` `"due"` (today or before, UTC) or `"later"`. A value an `enum` field never holds is refused.
   For a `list` field one matching item is enough. A date that is not a real `YYYY-MM-DD` day counts as due. A section that does not name `status` also takes done
   tickets, e.g. one merged but still to be checked.
+- `"status": ["queued:blocked"]` takes the queued tickets that wait on a dependency that is not closed. Put it above a
+  section with `"status": ["queued"]`, which takes every queued ticket. A CLI without this value finds no match.
 - `show`: fields to print; a `text` field gets its own line. `expect`: fields to report as `NOT SET` when missing.
   `limit`: most tickets to print; `--all` ignores it.
 - Order: the section's date, then the queue's order for queued tickets, then priority and id.
@@ -373,8 +375,9 @@ it, and any other status removes it.
 
 ## Queue
 
-`queued` means ready to start: the ticket waits only for a free slot (an agent, a machine). No one
-works on it yet (`in_progress` means someone does). Waiting for another ticket's work is `dep`.
+`queued` means handed off: the ticket starts at its turn, once its dependencies are closed. No one
+works on it yet (`in_progress` means someone does). Waiting for another ticket's work is `dep`; a
+ticket can be queued before that work is done.
 Like `punted`, `ready` and `blocked` never list a queued ticket, and it keeps blocking the tickets
 that depend on it.
 
@@ -394,17 +397,14 @@ order inside that. `set <id> priority <0-4>` raises or lowers a queued ticket.
   already queued it only moves the ticket; its waiting time stays.
 - Without `--behind`: a ticket that is not queued joins by priority and time, and an old
   `queued_behind` is removed. A ticket that is already queued is left as it is (exit 0, no write).
-- Refused (exit 1, nothing written) while a dependency is not closed, behind itself, or behind a
-  ticket that is already behind it:
+- With a dependency that is not closed the ticket is queued too, and a second line names each one:
+  `Waits on: tid_4_e [open], tid_9_e [not found]`.
+- Refused (exit 1, nothing written) behind itself, or behind a ticket that is already behind it:
 
 ```
-Error: cannot queue tid_7_e: it waits on tickets that are not closed: tid_4_e [open], tid_9_e [not found]. Queue it when they close, or drop a dependency: ticket undep tid_7_e tid_4_e
 Error: cannot queue tid_2_e behind itself
 Error: cannot queue tid_2_e behind tid_6_e: tid_6_e is already behind it (tid_6_e -> tid_4_e -> tid_2_e). Move tid_4_e first: ticket queue tid_4_e --behind <other id>, or ticket reopen tid_4_e, then ticket queue tid_4_e
 ```
-
-When the ticket to move (`tid_4_e`) itself waits on a dependency, the last error says instead to
-remove the `queued_behind` line from its file (`ticket edit tid_4_e`), because `queue` would refuse it.
 
 **What holds a ticket back.** A ticket ahead holds it only while that one is itself queued and may
 start. Once it has started, the next one's turn comes, even while it still runs ("after it is
@@ -413,10 +413,10 @@ counts, so putting a ticket back to `open` does not release the ones behind it e
 finishing a ticket removes its own `queued_behind`. An unknown id holds nothing. A cycle, possible
 only through hand edits or two writers at once, is broken at its best ticket: nothing hangs.
 
-**`dep <id> <dep-id>` on a queued ticket** sets it back to `open` in the same write when a dependency
-is not closed, and prints the command that queues it again. Nothing queues it again by itself.
-When a dependency of a queued ticket is REOPENED, no file changes: the ticket waits on it, `next`
-skips it, and it holds no one back until the dependency closes.
+**A queued ticket with a dependency that is not closed** stays queued, also after `dep` or when a
+dependency is REOPENED. `next` skips it, and it holds no one back. When the last dependency closes,
+`next` offers it at its turn: no command and no write to its file. Its waiting time counts from when
+it was queued. To set the dependencies of a new ticket before it can start, run `dep` before `queue`.
 
 **`next`** prints the `ready` row, **`queued`** the `blocked` row: after `<-`, the unclosed
 dependencies, then the queued tickets ahead; no `<-` means it may start now. Both print nothing and

@@ -1,5 +1,5 @@
-Feature: Queue of tickets that are ready to start
-  `queued` = ready to start, waits only for a free slot. The order is computed at read time from
+Feature: Queue of tickets that are handed off
+  `queued` = handed off: starts at its turn, once its deps are closed. The order is computed at read time from
   the status, `queued_behind` and the time the ticket was queued. A ticket ahead holds the ones
   behind it only while it is itself queued; waiting for another ticket's work is `dep`.
 
@@ -73,21 +73,43 @@ Feature: Queue of tickets that are ready to start
     And I run "ticket reopen que-002"
     Then ticket "que-002" should have field "queued_behind" with value "[que-001]"
 
-  # --- queue: refusals (nothing written) ---
-
-  Scenario Outline: <command> on a ticket with an unclosed dep is refused and names each dep
+  Scenario Outline: <command> on a ticket with an unclosed dep queues it and names each dep
     Given ticket "que-001" depends on "que-002"
     And ticket "que-001" depends on "ghost"
-    And I remember the file of ticket "que-001"
     When I run "ticket <command>"
-    Then the exit code should be 1
-    And stderr should contain "Error: cannot queue que-001: it waits on tickets that are not closed: que-002 [open], ghost [not found]. Queue it when they close, or drop a dependency: ticket undep que-001 que-002"
-    And the file of ticket "que-001" should be unchanged
+    Then the command should succeed
+    And the output line 1 should contain "Updated que-001 -> queued"
+    And the output line 2 should contain "Waits on: que-002 [open], ghost [not found]"
+    And ticket "que-001" should have status "queued"
 
     Examples:
       | command               |
       | queue que-001         |
       | status que-001 queued |
+
+  Scenario: queue on an already queued ticket still names its unclosed dep
+    Given ticket "que-001" has status "queued"
+    And ticket "que-001" depends on "que-002"
+    When I run "ticket queue que-001"
+    Then the output line 1 should contain "Already queued: que-001"
+    And the output line 2 should contain "Waits on: que-002 [open]"
+
+  Scenario: next does not offer a ticket queued with an unclosed dep
+    Given ticket "que-001" depends on "que-002"
+    When I run "ticket queue que-001"
+    And I run "ticket next"
+    Then the output should be empty
+
+  Scenario: Closing the last dep makes a queued ticket start next, without a write to its file
+    Given ticket "que-001" has status "queued"
+    And ticket "que-001" depends on "que-002"
+    And I remember the file of ticket "que-001"
+    When I run "ticket close que-002"
+    And I run "ticket next"
+    Then the output should be "que-001  [P2][queued] - First"
+    And the file of ticket "que-001" should be unchanged
+
+  # --- queue: refusals (nothing written) ---
 
   Scenario: queue behind a ticket that is already behind it is refused with the path
     Given ticket "que-002" has frontmatter line "queued_behind: [que-001]"
@@ -98,13 +120,6 @@ Feature: Queue of tickets that are ready to start
     Then the exit code should be 1
     And stderr should contain "Error: cannot queue que-001 behind que-003: que-003 is already behind it (que-003 -> que-002 -> que-001). Move que-002 first: ticket queue que-002 --behind <other id>, or ticket reopen que-002, then ticket queue que-002"
     And the file of ticket "que-001" should be unchanged
-
-  Scenario: the refusal does not advise queue when the ticket already behind it waits on a dependency
-    Given ticket "que-002" has frontmatter line "queued_behind: [que-001]"
-    And ticket "que-002" depends on "que-003"
-    When I run "ticket queue que-001 --behind que-002"
-    Then the exit code should be 1
-    And stderr should contain "que-002 waits on a dependency, so it cannot be queued elsewhere: remove the queued_behind line from its file (ticket edit que-002)"
 
   Scenario: queue behind itself is refused
     When I run "ticket queue que-001 --behind que-001"
@@ -241,29 +256,30 @@ Feature: Queue of tickets that are ready to start
 
   # --- dep on a queued ticket ---
 
-  Scenario: An unclosed dep puts a queued ticket back to open and says how to queue it again
+  Scenario: A queued ticket that gets an unclosed dep stays queued, in its place
     When I run "ticket queue que-001"
     And I run "ticket queue que-002 --behind que-001"
     And I run "ticket dep que-002 que-004"
-    Then the command should succeed
-    And the output line 1 should contain "Added dependency: que-002 -> que-004"
-    And the output line 2 should contain "Updated que-002 -> open: a queued ticket cannot wait on a dependency. When que-004 closes: ticket queue que-002 --behind que-001"
-    And ticket "que-002" should have status "open"
+    Then the output should be "Added dependency: que-002 -> que-004"
+    And ticket "que-002" should have status "queued"
+    And ticket "que-002" should have field "queued_behind" with value "[que-001]"
     And ticket "que-002" should have "que-004" in deps
 
-  Scenario: The hint has no --behind when the ticket was behind nothing
+  Scenario: next stops offering a queued ticket that gets an unclosed dep
     When I run "ticket queue que-001"
     And I run "ticket dep que-001 que-004"
-    Then the output should match pattern "When que-004 closes: ticket queue que-001$"
+    And I run "ticket next"
+    Then the output should be empty
 
-  Scenario: The ticket behind one that left by dep is held by the one ahead of it
+  Scenario: The ticket behind one that waits on a dep is held by the one ahead of it
     When I run "ticket queue que-001"
     And I run "ticket queue que-002 --behind que-001"
     And I run "ticket queue que-003 --behind que-002"
     And I run "ticket dep que-002 que-004"
     And I run "ticket queued"
-    Then the output line count should be 2
+    Then the output line count should be 3
     And the output line 2 should contain "que-003  [P2][queued] - Third <- [que-001]"
+    And the output line 3 should contain "que-002  [P2][queued] - Second <- [que-004, que-001]"
 
   Scenario: A closed dep leaves a queued ticket queued
     Given ticket "que-004" has status "closed"
@@ -303,10 +319,9 @@ Feature: Queue of tickets that are ready to start
       | command                         | message                         |
       | queue que-002 --behind que-001  | queue que-002 \"Second\"        |
       | status que-002 queued           | status queued que-002 \"Second\" |
-      | dep que-001 que-004             | dep que-001 \"First\"           |
       | queue que-001                   | queue que-001 \"First\"         |
 
-  Scenario: A dep that changes no status is not committed
+  Scenario: A dep is not committed
     Given a ticket config in "." with content
       """
       {"commit_ticket_changes": true}
@@ -349,7 +364,7 @@ Feature: Queue of tickets that are ready to start
     When I run "ticket help"
     Then the output should contain "Done statuses only for tickets with the same leader: none."
 
-  Scenario: A dep done for the same leader counts as closed for queue
+  Scenario: A dep done for the same leader does not hold a queued ticket
     Given a ticket config in "." with content
       """
       {"done_statuses_for_same_leader": ["closed__leader"]}
@@ -359,7 +374,8 @@ Feature: Queue of tickets that are ready to start
     And ticket "que-001" has frontmatter line "leader: ann"
     And ticket "que-001" depends on "que-002"
     When I run "ticket queue que-001"
-    Then the output should be "Updated que-001 -> queued"
+    And I run "ticket next"
+    Then the output should be "que-001  [P2][queued] - First"
 
   Scenario: A dep done for another leader still blocks
     Given a ticket config in "." with content
@@ -371,8 +387,8 @@ Feature: Queue of tickets that are ready to start
     And ticket "que-001" has frontmatter line "leader: bob"
     And ticket "que-001" depends on "que-002"
     When I run "ticket queue que-001"
-    Then the command should fail
-    And stderr should contain "que-002 [closed__leader]"
+    And I run "ticket next"
+    Then the output should be empty
 
   Scenario Outline: ready, blocked and show follow the same-leader rule
     Given a ticket config in "." with content

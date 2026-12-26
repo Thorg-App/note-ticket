@@ -22,10 +22,10 @@ export const TICKET_STATUS_DONE = "done";
  */
 export const TICKET_STATUS_PUNTED = "punted";
 /**
- * Ready to start, waits only for a free slot (agent, machine); no one works on it yet
- * (`in_progress` means someone does). Waiting for other work is `deps`: a ticket with an unclosed
- * one cannot be queued (`QueueUpdate`). The order is `TicketQueue`'s. Like `punted`: NOT active (`ready`/`blocked` skip it), and a queued
- * dependency still blocks its dependents.
+ * Handed off: starts at its turn, once its `deps` are closed; no one works on it yet
+ * (`in_progress` means someone does). The order, and what may start, is `TicketQueue`'s.
+ * Like `punted`: NOT active (`ready`/`blocked` skip it), and a queued dependency still blocks
+ * its dependents.
  */
 export const TICKET_STATUS_QUEUED = "queued";
 
