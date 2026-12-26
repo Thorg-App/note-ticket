@@ -156,6 +156,7 @@ last sync is older than 2 minutes. A burst of changes becomes one push. The comm
 - With `sync_ticket_changes`, a command never saves over an edit that arrived after it read the ticket, from
   a sync or another command: `Error: ticket <id> was changed, moved or deleted after it was read ...`, exit 1, and
   that ticket is not saved. Run the command again. A command that changes several tickets (`link`, `unlink`,
+  `replaces`, `unreplaces`,
   `promote`, `auto-close-epics`) keeps those it had already saved; running it again does the rest. Known
   gap: an edit that arrives in the microseconds between the check and the write is still lost. `ticket edit`
   has no such check: your editor writes the file itself.
@@ -193,7 +194,7 @@ Without them every command behaves as described elsewhere on this page.
 ```
 
 - `fields`: extra frontmatter keys. `name` MUST match `[a-z][a-z0-9_]*` and MUST NOT be a
-  built-in key or flag word (`id`, `title`, `status`, `deps`, `queued_behind`, `links`, `created_iso`,
+  built-in key or flag word (`id`, `title`, `status`, `deps`, `queued_behind`, `links`, `replaces`, `replaced_by`, `created_iso`,
   `status_updated_iso`, `closed_iso`, `type`, `priority`, `assignee`, `external-ref`, `parent`,
   `created_from_dir`, `tags`, `profile`, `full_path`, `description`, `design`, `acceptance`,
   `tag`, `limit`). `leader` is built in too, but MAY be declared, e.g. to make it `required`.
@@ -222,7 +223,9 @@ Without them every command behaves as described elsewhere on this page.
   - The commit fails (a hook refuses, the file is git-ignored, ...): the ticket change stays
     written, a `Warning: ...` with git's output goes to stderr, and the exit code is **3**.
   - The ticket is not in a git repo: a warning, no commit, exit 0.
-  - `add-note`, `edit`, `dep` and `undep` do not commit.
+  - `replaces`, `unreplaces` and `create --replaces` change several files: each is saved, then committed, before
+    the next (`<action>` is `set replaces=<ids>` or `set replaced_by=<ids>`).
+  - `add-note`, `edit`, `dep`, `undep`, `link` and `unlink` do not commit.
 - `sync_ticket_changes` (default `false`): share ticket changes in the background, see [Sync](#sync). Works
   with or without `commit_ticket_changes`, which adds one commit per change with its own message.
 - `done_statuses` (default none): custom statuses that count as closed. Each entry MUST follow
@@ -517,12 +520,41 @@ recorded, by contrast: `ticket dep a a` is a graph error `dep cycle` reports. `u
 was nothing to remove; `unlink` decides that from the FIRST ticket's links and then clears both
 sides.
 
+## Replacing a ticket
+
+A new ticket can replace old ones: an upgrade, a redo, a revert. Both files say so, `replaces: [<old ids>]` in
+the new ticket and `replaced_by: [<new ids>]` in each old one. A ticket without such a relation has neither key.
+
+```bash
+ticket create "Rework the importer" --replaces tid_12_e,tid_15_e   # the usual way
+ticket replaces tid_20_e tid_12_e tid_15_e                         # tid_20_e replaces the other two
+ticket unreplaces tid_20_e tid_12_e                                # remove it from both files
+```
+
+`replaces <id> <old-id> [<old-id>...]`:
+
+- All ids are resolved before the first write. An old id given twice counts once.
+- Prints `<id> replaces <old-id>` per pair, or `<id> already replaces <old-id>` when both files said so. A
+  second run changes nothing. When only one file has the relation, it writes the other one.
+- The status of an old ticket NEVER changes. For one whose work is not over it prints
+  `<old-id> stays [<status>]. Close it if its work is over.` A `queued` one is still started at its turn.
+- Refused (exit 1, nothing written): a ticket that replaces itself, and a loop, also through other tickets.
+
+`unreplaces <id> <old-id>` also works when only one file has the relation. When neither has it, it prints
+`Replacement not found` on stdout, exit 1.
+
+`create --replaces <old-id>[,<old-id>...]` (the flag may repeat) resolves the old ids before it claims an id.
+It saves, prints and commits the new ticket first; stdout is only its JSON, all else goes to stderr. When an old
+ticket cannot be updated, it warns `<new-id> is created; run: ticket replaces <new-id> <old-id>`, still does the
+others, and exits **4**. MUST NOT run `create` again then: that makes a second ticket.
+
 ## Reading and editing
 
 `show <id>` prints the ticket file as it is on disk — with the parent's title appended to
-the `parent:` line — followed by the sections `## Blockers` (dependencies that are not
+the `parent:` line — followed by the sections `## Replaced by`, `## Blockers` (dependencies that are not
 closed), `## Blocking` (non-closed tickets that depend on this one), `## Children`
-(tickets whose `parent` is this one) and `## Linked`, each omitted when empty. Output goes
+(tickets whose `parent` is this one), `## Linked` and `## Replaces`, each omitted when empty. The two
+replacement sections also list a relation that only the other file has. Output goes
 through `$TICKET_PAGER` (else `$PAGER`) only when stdout is a terminal.
 
 `add-note <id> [note text]` appends a timestamped note to the end of the ticket file, under a

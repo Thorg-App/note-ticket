@@ -75,6 +75,8 @@ export interface NewTicketFacts {
     readonly now: string;
     /** FULL id of the parent, or `""` for none — never the partial id the user typed. */
     readonly parentId: string;
+    /** FULL ids of the tickets the new one replaces; none omits the line. */
+    readonly replacedIds: readonly string[];
     /** Effective assignee: the explicit one if given, else the git-config default. `""` omits the line. */
     readonly assignee: string;
     /** `CreatedFromDir.of(...)` for the directory `create` ran from. `""` omits the line. */
@@ -118,6 +120,9 @@ export class NewTicketDocument {
         NewTicketDocument.pushIfPresent(entries, TicketField.ASSIGNEE, facts.assignee);
         NewTicketDocument.pushIfPresent(entries, TicketField.EXTERNAL_REF, options.externalRef);
         NewTicketDocument.pushIfPresent(entries, TicketField.PARENT, facts.parentId);
+        if (facts.replacedIds.length > 0) {
+            entries.push({ key: TicketField.REPLACES, rawValue: FrontmatterValue.serializeArray(facts.replacedIds) });
+        }
         NewTicketDocument.pushIfPresent(entries, TicketField.CREATED_FROM_DIR, facts.createdFromDir);
         // WHY not next to `assignee`: stores that declared `leader` before it was built in have it here.
         NewTicketDocument.pushIfPresent(entries, TicketField.LEADER, options.leader);

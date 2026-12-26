@@ -16,7 +16,7 @@ const NOW = "2026-07-30T10:03:41Z";
 const ID = "nid_aaaaaaaaaaaaaaaaaaaaaaaaa_e";
 
 /** Facts a plain `tk create` produces: generated id, one clock reading, no parent/assignee. */
-const BARE_FACTS: NewTicketFacts = { id: ID, now: NOW, parentId: "", assignee: "", createdFromDir: "" };
+const BARE_FACTS: NewTicketFacts = { id: ID, now: NOW, parentId: "", replacedIds: [], assignee: "", createdFromDir: "" };
 
 function documentText(args: readonly string[], facts: NewTicketFacts = BARE_FACTS): string {
     return NewTicketDocument.of(CreateOptionsParser.parse(args), facts).text();
@@ -115,6 +115,7 @@ describe("NewTicketDocument", () => {
             id: ID,
             now: NOW,
             parentId: "nid_parent_e",
+            replacedIds: ["nid_old_e", "nid_older_e"],
             assignee: "Jane Doe",
             createdFromDir: "src/components",
         };
@@ -134,6 +135,7 @@ describe("NewTicketDocument", () => {
                 "assignee: Jane Doe",
                 "external-ref: JIRA-9",
                 "parent: nid_parent_e",
+                "replaces: [nid_old_e, nid_older_e]",
                 "created_from_dir: src/components",
                 "tags: [a, b ,  c]",
                 "---",

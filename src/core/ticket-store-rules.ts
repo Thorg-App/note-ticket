@@ -61,6 +61,8 @@ const RESERVED_FIELD_NAMES: ReadonlySet<string> = new Set([
     TicketField.DEPS,
     TicketField.QUEUED_BEHIND,
     TicketField.LINKS,
+    TicketField.REPLACES,
+    TicketField.REPLACED_BY,
     TicketField.CREATED_ISO,
     TicketField.STATUS_UPDATED_ISO,
     TicketField.CLOSED_ISO,

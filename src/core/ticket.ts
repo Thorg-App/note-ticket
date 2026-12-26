@@ -95,6 +95,10 @@ export class TicketField {
     /** Optional: ids a queued ticket comes after (`TicketQueue`). */
     static readonly QUEUED_BEHIND = "queued_behind";
     static readonly LINKS = "links";
+    /** Optional: ids of the tickets this one replaces. Each of them names this one in `replaced_by`. */
+    static readonly REPLACES = "replaces";
+    /** Optional: ids of the tickets that replace this one. The other side of `replaces`. */
+    static readonly REPLACED_BY = "replaced_by";
     static readonly TAGS = "tags";
     static readonly PRIORITY = "priority";
     static readonly ASSIGNEE = "assignee";
@@ -198,6 +202,16 @@ export class Ticket {
     /** Ids of related tickets. `link` keeps this symmetric, but hand edits need not. */
     get links(): readonly string[] {
         return this.arrayField(TicketField.LINKS);
+    }
+
+    /** Ids of the tickets this one replaces, as this file says it; hand edits can miss a side. */
+    get replaces(): readonly string[] {
+        return this.arrayField(TicketField.REPLACES);
+    }
+
+    /** Ids of the tickets that replace this one, as this file says it; hand edits can miss a side. */
+    get replacedBy(): readonly string[] {
+        return this.arrayField(TicketField.REPLACED_BY);
     }
 
     get tags(): readonly string[] {

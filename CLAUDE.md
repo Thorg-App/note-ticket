@@ -41,7 +41,8 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `ticket-queue.ts` — `TicketQueue`: the processing order, computed at READ time. A command MUST NOT rewrite the tickets behind the one it changes
 - `queue-update.ts` — `QueueUpdate`: the ONE way into `queued` (refuses only a cycle; throws, `main.ts` adopts). Open deps are no refusal: `TicketQueue` holds such a ticket
 - `epic-auto-close.ts` — `EpicAutoClose.closedEpics()`: the pure auto-close run, iterated to a FIXED POINT so the command is idempotent. Shared by CLI `auto-close-epics` and `TicketManager.autoCloseEpics`
-- `ticket-relations.ts` — `TicketRelation.DEPENDENCY`/`.LINK`: the add/remove/membership rules for the `deps` and `links` id arrays, shared by `dep`/`undep`/`link`/`unlink`
+- `ticket-relations.ts` — `TicketRelation.DEPENDENCY`/`.LINK`/`.REPLACES`/`.REPLACED_BY`: the add/remove/membership rules for ONE side of an id-array relation, shared by the relation commands
+- `ticket-replacements.ts` — `TicketReplacements`: `replaces`/`replaced_by` read from BOTH files, and the loop check. Not exported by the library
 - `new-ticket.ts` — `CreateOptions` (raw new-ticket values) + `CreateOptionsDefaults` (the one place the defaults live) + `NewTicketFacts` + `NewTicketDocument` (the file a new ticket starts life as, key order = contract). Pure; shared by CLI `create` and `TicketManager.create`
 - `status-update.ts` — `StatusUpdate.applied()`: the pure status/timestamp frontmatter change (a new field lands FIRST, as bash's `sed` insert did). Shared by the `status` family and `TicketManager.setStatus`
 - `ticket-note.ts` — `TicketNote.appendedTo()`: the pure note layout `add-note` and `TicketManager.addNote` append
@@ -64,7 +65,8 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `commands/add-note.ts` — the ONLY write that APPENDS bytes (`TicketStore.appendTo`) instead of rewriting through `save`, because bash used `>>` and a rename would replace a symlinked ticket with a regular file. The note layout is core's `ticket-note.ts`; `NoteText` is the argument/stdin/TTY choice
 - `row-limit.ts` — `closed`'s `--limit=`; a plain count only (bash forwarded it to `head -n`)
 - `jq.ts` — spawns the external `jq` for `query <filter>`; jq stays a real dependency, never reimplemented
-- `ticket-change-commit.ts` — `commit_ticket_changes` after `create`/`set`/`queue`/status commands/`promote`; a failed commit warns and exits `ExitCode.TICKET_COMMIT_FAILED`
+- `ticket-change-commit.ts` — `commit_ticket_changes` after `create`/`set`/`queue`/status commands/`promote`/`replaces`/`unreplaces`; a failed commit warns and exits `ExitCode.TICKET_COMMIT_FAILED`
+- `relation-side-writer.ts` — `RelationSideWriter`: re-read, save, commit ONE side; for `replaces`, `unreplaces`, `create --replaces`. `link`/`dep` do not commit and do not use it
 - `plain-close-refusal.ts` — `plain_close_refused_for_tags`' user-facing text, shared by `status`/`close` (error) and `promote` (warning)
 - `declared-field-flag.ts` — `--<field>` spelling of declared fields and the one-line value rule (create, `set`, list filters)
 - `background-sync.ts` — `sync_ticket_changes` after any command: warns about the last failure, starts the detached one-shot sync process

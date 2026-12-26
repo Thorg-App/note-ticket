@@ -21,6 +21,12 @@ export class ExitCode {
      */
     static readonly TICKET_COMMIT_FAILED = 3;
 
+    /**
+     * `create --replaces` wrote the new ticket, but not `replaced_by` in every old one. Distinct
+     * from FAILURE because a caller MUST NOT run `create` again: that makes a second ticket.
+     */
+    static readonly REPLACED_TICKET_NOT_UPDATED = 4;
+
     /** The shell's code for a command that is not on PATH, which is what bash produced. */
     static readonly COMMAND_NOT_FOUND = 127;
 

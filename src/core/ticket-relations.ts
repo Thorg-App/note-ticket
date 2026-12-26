@@ -1,9 +1,10 @@
 /**
- * The two id-array relations a ticket carries in its frontmatter: `deps` and `links`.
+ * The id-array relations a ticket carries in its frontmatter: `deps`, `links`, and the two
+ * sides of a replacement, `replaces` and `replaced_by`.
  *
- * WHY one class for both: `dep`/`undep` and `link`/`unlink` differ only in the field they
- * address and in what they print. Adding an id, dropping an id and deciding "is it already
- * there" are one set of rules, and a second copy of them is how the two fields drift apart.
+ * WHY one class for all: they differ only in the field, and in how the field spells "none".
+ * Adding an id, dropping an id and deciding "is it already there" are one set of rules, and a
+ * second copy of them is how the fields drift apart.
  */
 
 import type { Ticket } from "./ticket.js";
@@ -20,12 +21,18 @@ export class TicketRelation {
     private constructor(
         /** The frontmatter key holding the inline id array. */
         readonly field: string,
+        /** An optional field is removed with its last id; the others stay as `[]`. */
+        private readonly isOptional: boolean = false,
     ) {}
 
     /** `deps`: tickets that must finish before this one — directed, one side only. */
     static readonly DEPENDENCY = new TicketRelation(TicketField.DEPS);
     /** `links`: related tickets — symmetric, so both sides are written by `link`/`unlink`. */
     static readonly LINK = new TicketRelation(TicketField.LINKS);
+    /** `replaces`: the old tickets this one replaces. Each of them names this one in `replaced_by`. */
+    static readonly REPLACES = new TicketRelation(TicketField.REPLACES, true);
+    /** `replaced_by`: the new tickets that replace this one, the other side of `replaces`. */
+    static readonly REPLACED_BY = new TicketRelation(TicketField.REPLACED_BY, true);
 
     /**
      * The related ids, in file order. A ticket with no such field relates to nothing.
@@ -79,9 +86,9 @@ export class TicketRelation {
         if (!present.includes(id)) {
             return undefined;
         }
-        return ticket.withArrayField(
-            this.field,
-            present.filter((each) => each !== id),
-        );
+        const remaining = present.filter((each) => each !== id);
+        return remaining.length === 0 && this.isOptional
+            ? ticket.withoutField(this.field)
+            : ticket.withArrayField(this.field, remaining);
     }
 }

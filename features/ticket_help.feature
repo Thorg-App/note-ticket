@@ -55,6 +55,21 @@ Feature: Help for agents
     Then the command should succeed
     And the output should contain "Ticket file: <tickets dir>/<title-slug>.md"
 
+  Scenario: Help steers frontmatter changes to the commands
+    When I run "ticket help"
+    Then the output should contain "The frontmatter is mainly for READING."
+
+  Scenario Outline: Help names the replacement commands, flag and keys
+    When I run "ticket help"
+    Then the output should contain "<item>"
+
+    Examples:
+      | item                      |
+      | --replaces <id>           |
+      | replaces <id> <old-id>    |
+      | unreplaces <id> <old-id>  |
+      | replaces / replaced_by    |
+
   Scenario: Help shows query with jq filter examples
     When I run "ticket help"
     Then the command should succeed

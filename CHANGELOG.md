@@ -6,7 +6,11 @@
 - `queued` now means handed off: the ticket starts at its turn, once its dependencies are closed. `queue` and `status <id> queued` accept a ticket with a dependency that is not closed and print `Waits on: <id> [<status>]`. `dep` on a queued ticket keeps it queued, and no longer commits. `next` offers the ticket when the last dependency closes.
 - **Breaking (library):** `QueueEntryState` `"waiting_on_deps"` is now `"blocked"`. Removed: `UnclosedDepsError`, `UnclosedDep`, `DependencyAddition`, `QueueUpdate.dependencyAdded`, and the third parameter of `QueueCycleError`. `setStatus(id, "queued")` no longer throws for a dependency that is not closed.
 
+- `replaces` and `replaced_by` are built-in keys: a config that declares one of them in `fields` now fails to load.
+- `ticket help` says that the frontmatter is mainly for reading: change it with the commands.
+
 ### Added
+- A ticket can replace others (upgrade, redo, revert): `ticket replaces <id> <old-id> [<old-id>...]`, `ticket unreplaces <id> <old-id>` and `create --replaces <old-id>[,<old-id>...]`. Stored in both files, `replaces` in the new ticket and `replaced_by` in the old one. `show` prints `## Replaced by` (first) and `## Replaces`. The status of the old ticket never changes. New exit code 4 of `create`: the ticket is created, but an old one was not updated. Library: `Ticket.replaces`, `Ticket.replacedBy`, `TicketField.REPLACES`, `TicketField.REPLACED_BY`, `TicketRelation.REPLACES`, `TicketRelation.REPLACED_BY`.
 - `ticket tags [N]`: the N (default 40) most used tags; `ticket tags <topic>...`: the tags that match each topic. So a new ticket reuses a tag. `--all` lists every tag. The `tags_required` error of `create` names it.
 - `board`: a section MAY select `"status": ["queued:blocked"]`, the queued tickets with a dependency that is not closed.
 

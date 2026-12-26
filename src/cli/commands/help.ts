@@ -62,8 +62,10 @@ Usage: ${cmd} <command> [args]
     -p, --priority N        0-4, 0=highest [default: 2]
     --tags a,b              Comma-separated tags. Reuse existing ones: see tags
     --parent <id>           Parent ticket
+    --replaces <id>[,<id>...]
+                            Old tickets the new one replaces (upgrade, redo, revert)
     --leader NAME           Who leads the ticket. set <id> leader [NAME] changes it (no NAME removes it)
-  show <id>                 Print the file, then its Blockers/Blocking/Children/Linked
+  show <id>                 Print the file, then its Replaced by/Blockers/Blocking/Children/Linked/Replaces
   start|close|reopen <id>   Set status to in_progress | closed | open
   status <id> <status>      Set status: open|in_progress|closed|punted|queued, or a custom name (p2).
                             queued: see queue; in_progress: worked on now
@@ -75,6 +77,8 @@ Usage: ${cmd} <command> [args]
   next                      Queued tickets that may start now, best first. A slot is free: start the first
   queued                    All queued tickets in processing order; \` <- [ids]\`: what each still waits for
   link <id> <id> [id...]    Link tickets both ways. unlink <id> <id> removes it
+  replaces <id> <old-id> [<old-id>...]
+                            <id> replaces the old tickets; their status stays. unreplaces <id> <old-id> removes it
   add-note <id> [text]      Append a timestamped note (text, or stdin when absent).
                             ${NOTE_KEEPS_SCOPE}
   ls [--status=X] [-T tag] [--leader=X]
@@ -99,7 +103,8 @@ strings (priority too: "1"), except lists (deps, links, tags), which are arrays:
     }
 
     private static anatomy(): string {
-        return `Ticket file: <tickets dir>/<title-slug>.md. Hand-editing it is supported. Example:
+        return `Ticket file: <tickets dir>/<title-slug>.md. The frontmatter is mainly for READING. Change it with the
+commands: they check ids, write both sides of a relation and stamp times. Hand-editing stays allowed. Example:
   ---
   id: nid_k3v9q2m7x1c8b4n6z0w5r2t8y_e
   title: "Fix login bug"
@@ -120,7 +125,9 @@ MUST NOT change; never invent one. As an <id> argument, digits alone name tid_<d
 (7 and 007 are tid_7_e; never a substring match).
 deps: ids this ticket waits on; each blocks it until closed.
 queued_behind: ids this queued ticket comes after; each holds it only while itself queued.
-links: related ids; a link MUST be listed in both files. Status commands also set status_updated_iso (closed_iso on close).
+links: related ids; a link MUST be listed in both files.
+replaces / replaced_by (optional): ids of the old / the new tickets; MUST be listed in both files.
+Status commands also set status_updated_iso (closed_iso on close).
 Optional keys: assignee, leader, parent (an id), external-ref, created_from_dir, closed_iso, profile.
 Keep one 'key: value' per line, arrays as [a, b] (a YAML block list is read too).
 The filename is cosmetic: rename it (keep .md), or move it into any non-hidden subfolder.
@@ -148,6 +155,9 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
     --leader               Who leads the ticket
     --external-ref         External reference (e.g., gh-123, JIRA-456)
     --parent               Parent ticket ID
+    --replaces <id>[,<id>...]
+                           Old tickets that the new one replaces (see replaces). Exit 4: the ticket IS
+                           created, but an old one was not updated; run the command on stderr, not create
     --tags                 Comma-separated tags (e.g., --tags ui,backend,urgent)
   start <id>               Set status to in_progress
   close <id>               Set status to closed (refused for a ticket carrying a tag the
@@ -190,6 +200,11 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
   queued [-a X] [-T X]     List all queued tickets in processing order, <- [what each still waits for]
   link <id> <id> [id...]   Link tickets together (symmetric)
   unlink <id> <target-id>  Remove link between tickets
+  replaces <id> <old-id> [<old-id>...]
+                           Record that <id> replaces each old ticket (upgrade, redo, revert): "replaces"
+                           in <id>, "replaced_by" in each old one. Refuses a loop. A rerun completes a
+                           missing side. Never changes a status: close an old ticket if its work is over
+  unreplaces <id> <old-id> Remove that from both tickets
   ls|list [--status=X] [-a X] [-T X]   List tickets
   ready [-a X] [-T X]      List open/in-progress tickets with deps resolved (never epics)
   blocked [-a X] [-T X]    List open/in-progress tickets with unresolved deps

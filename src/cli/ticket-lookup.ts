@@ -39,6 +39,16 @@ export class TicketLookup {
     }
 
     /**
+     * `byId` for each search, in that order; searches that name the same ticket count once.
+     *
+     * @throws CliError when any search matches no ticket, or more than one.
+     */
+    static distinctByIds(tickets: readonly Ticket[], searches: readonly string[]): readonly Ticket[] {
+        const distinct = new Map(searches.map((search) => TicketLookup.byId(tickets, search)).map((ticket) => [ticket.id, ticket]));
+        return [...distinct.values()];
+    }
+
+    /**
      * The root of a `dep tree`.
      *
      * DIVERGENCE (deliberate, human-approved — ticket nid_5g3eta9cf7yi6iukmscxma6wc_e):

@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { CliError, UsageError } from "../src/cli/cli-error.js";
 import { DepCycleCommand } from "../src/cli/commands/dep-cycle.js";
 import { DepTreeCommand } from "../src/cli/commands/dep-tree.js";
+import { TicketReplacements } from "../src/core/ticket-replacements.js";
 import { ShowCommand } from "../src/cli/commands/show.js";
 import { TicketLookup } from "../src/cli/ticket-lookup.js";
 import { DepGraph } from "../src/core/dep-graph.js";
@@ -47,7 +48,7 @@ function graphOf(specs: readonly TicketSpec[]): DepGraph {
 /** The `show` output for the first spec, against a graph of all of them. */
 function shownFor(specs: readonly TicketSpec[]): string {
     const tickets = ticketsOf(specs);
-    return ShowCommand.render(tickets[0] as Ticket, DepGraph.build(tickets, DoneStatuses.NONE));
+    return ShowCommand.render(tickets[0] as Ticket, DepGraph.build(tickets, DoneStatuses.NONE), TicketReplacements.among(tickets));
 }
 
 describe("DepTreeCommand.render", () => {

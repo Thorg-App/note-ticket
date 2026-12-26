@@ -47,7 +47,7 @@ Installing the package also puts the `ticket` CLI on your bin path. Its usage is
 | **`QueueUpdate`** | The rules for putting a ticket in the queue. |
 | **`DoneStatuses`** | Which statuses count as closed: `closed` plus the store config's `done_statuses` (and, for one dependent, `done_statuses_for_same_leader`). `DepGraph.build`, `TicketQueue.build` and `EpicAutoClose.closedEpics` take one. |
 | **`TicketStoreRules`** | The store root's config rules (`TicketStoreRules.forStoreRoot(root)`): declared fields, `doneStatuses`, `plainCloseRefusedForTags`, ... |
-| **`TicketRelation`** | The add/remove rules for the `deps` and `links` id arrays. |
+| **`TicketRelation`** | The add/remove rules for the id arrays: `deps`, `links`, `replaces`, `replaced_by`. |
 
 Lower-level pieces (`TicketStore`, `TicketsDirectory`, `IdResolver`, `TicketId`, `Frontmatter`,
 `TicketDocument`, `Clock`) are exported too, and are covered at the end.
@@ -229,6 +229,7 @@ block list, as Obsidian's Properties editor writes it):
 | `isClosed` / `isFinished` | `boolean` | `closed` / `closed`-or-legacy-`done`. Dependencies block until `isClosed`. |
 | `deps` / `links` / `tags` | `readonly string[]` | File order. `deps` is NOT deduplicated — a hand-edited file may repeat an id. |
 | `queuedBehind` | `readonly string[]` | Ids this ticket comes after in the queue; see **`TicketQueue`**. |
+| `replaces` / `replacedBy` | `readonly string[]` | Ids of the old tickets this one replaces / of the new ones that replace it. Empty when absent. What THIS file says: a hand edit can miss a side. |
 | `statusUpdatedIso` | `string` | When the status was last set; `""` when absent. |
 | `priority` | `string` | Defaults to `"2"` when the field is absent. |
 | `type` / `isEpic` | `string` / `boolean` | Raw text (`""` when absent); `isEpic` is `type === "epic"`. |
@@ -257,9 +258,9 @@ A key that is NEW to the file is inserted FIRST in the block (this matches what 
 `sed`-era behavior did, and `query`'s JSON key order depends on it). An existing key keeps its
 position.
 
-### `deps` and `links`
+### `deps`, `links`, `replaces`, `replaced_by`
 
-`TicketRelation` holds the rules both fields share, so you do not reimplement them:
+`TicketRelation` holds the rules these fields share, so you do not reimplement them:
 
 ```typescript
 import { TicketRelation } from "note-ticket";
@@ -277,7 +278,9 @@ TicketRelation.LINK.idsOf(ticket);                        // readonly string[]
 
 Membership and removal are exact ARRAY-ELEMENT matches, so an id that merely occurs as a
 substring of a sibling id is never touched. `links` are symmetric by convention — the CLI writes
-both sides; if you use `TicketRelation.LINK` directly, so must you.
+both sides; if you use `TicketRelation.LINK` directly, so must you. The same holds for
+`TicketRelation.REPLACES` (new ticket) and `.REPLACED_BY` (old ticket): `withRemoved` drops the key with its
+last id, and the library does not check for loops. `create` has no `replaces` input; the CLI does all of it.
 
 ## `DepGraph`
 

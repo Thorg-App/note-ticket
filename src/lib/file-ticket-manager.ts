@@ -114,6 +114,7 @@ export class FileTicketManager implements TicketManager {
             id: this.newTicketId(),
             now: this.clock.nowIso(),
             parentId,
+            replacedIds: [],
             assignee: options.assignee ?? this.defaultAssignee(),
             createdFromDir: this.createdFromCwd === undefined ? "" : this.store.createdFromDir(this.createdFromCwd),
         };

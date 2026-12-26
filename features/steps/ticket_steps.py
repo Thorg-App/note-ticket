@@ -319,6 +319,16 @@ def step_ticket_depends_on(context, ticket_id, dep_id):
     ticket_path.write_text(content)
 
 
+@given(r'ticket "(?P<new_id>[^"]+)" is recorded in both files as replacing "(?P<old_ids>[^"]+)"')
+def step_ticket_replaces(context, new_id, old_ids):
+    """Write `replaces` in the new ticket and `replaced_by` in each old one (`a, b`)."""
+    lines = {new_id: f'replaces: [{old_ids}]'}
+    lines.update({old_id: f'replaced_by: [{new_id}]' for old_id in old_ids.split(', ')})
+    for ticket_id, line in lines.items():
+        path = find_ticket_file(context, ticket_id)
+        path.write_text(path.read_text().replace('\n---\n', f'\n{line}\n---\n', 1))
+
+
 @given(r'ticket "(?P<ticket_id>[^"]+)" is linked to "(?P<link_id>[^"]+)"')
 def step_ticket_linked_to(context, ticket_id, link_id):
     """Create bidirectional link between tickets."""
@@ -439,6 +449,15 @@ def step_tickets_dir_not_writable(context):
         context.scenario.skip('running as root: permission bits are not enforced')
         return
     (Path(context.test_dir) / '_tickets').chmod(0o555)
+
+
+@given(r'the tickets subfolder "(?P<subfolder>[^"]+)" is not writable')
+def step_tickets_subfolder_not_writable(context, subfolder):
+    """Like `the tickets directory is not writable`, for the tickets of one subfolder only."""
+    if os.geteuid() == 0:
+        context.scenario.skip('running as root: permission bits are not enforced')
+        return
+    (Path(context.test_dir) / '_tickets' / subfolder).chmod(0o555)
 
 
 @given(r'the test root is not a git repository')

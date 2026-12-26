@@ -27,6 +27,7 @@ import { QueryCommand } from "./commands/query.js";
 import { QueueCommand } from "./commands/queue.js";
 import { QueuedCommand } from "./commands/queued.js";
 import { ReadyCommand } from "./commands/ready.js";
+import { ReplacesCommand } from "./commands/replaces.js";
 import { SetCommand } from "./commands/set.js";
 import { ShowCommand } from "./commands/show.js";
 import { STATUS_WRAPPERS, StatusCommand, type StatusWrapper } from "./commands/status.js";
@@ -34,6 +35,7 @@ import { SyncCommand } from "./commands/sync.js";
 import { TagsCommand } from "./commands/tags.js";
 import { UndepCommand } from "./commands/undep.js";
 import { UnlinkCommand } from "./commands/unlink.js";
+import { UnreplacesCommand } from "./commands/unreplaces.js";
 import { UseRepoCommand } from "./commands/use-repo.js";
 import { ExitCode } from "./exit-codes.js";
 import { ListOptions } from "./list-options.js";
@@ -161,6 +163,10 @@ class Cli {
                 return LinkCommand.run(stores.forWriteCommand(), args);
             case "unlink":
                 return UnlinkCommand.run(stores.forWriteCommand(), args);
+            case "replaces":
+                return ReplacesCommand.run(stores.forWriteCommand(), args, environment);
+            case "unreplaces":
+                return UnreplacesCommand.run(stores.forWriteCommand(), args, environment);
             case "add-note":
                 return AddNoteCommand.run(stores.forWriteCommand(), args, environment);
             case "edit":

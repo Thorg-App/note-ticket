@@ -79,6 +79,14 @@ def step_last_commit_message(context, expected):
     assert actual == expected, f"last commit message [{actual}], expected [{expected}]"
 
 
+@then(r'the last commit messages should be')
+def step_last_commit_messages(context):
+    """Oldest first, one line each: as many of the last commits as the text has lines."""
+    expected = context.text.splitlines()
+    actual = _git(context, 'log', '--reverse', '--format=%s', f'-{len(expected)}').splitlines()
+    assert actual == expected, f"last commit messages {actual}, expected {expected}"
+
+
 @then(r'the last commit should change only the file of ticket "(?P<ticket_id>[^"]+)"')
 def step_last_commit_only_ticket(context, ticket_id):
     if ticket_id == CREATED_ID_PLACEHOLDER:
