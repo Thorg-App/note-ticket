@@ -60,7 +60,7 @@ Usage: ${cmd} <command> [args]
                             Newlines: -d $'First line.\\n\\n- bullet'
     -t, --type TYPE         bug|feature|task|epic|chore [default: task]
     -p, --priority N        0-4, 0=highest [default: 2]
-    --tags a,b              Comma-separated tags
+    --tags a,b              Comma-separated tags. Reuse current ones: see tags
     --parent <id>           Parent ticket
     --leader NAME           Who leads the ticket. set <id> leader [NAME] changes it (no NAME removes it)
   show <id>                 Print the file, then its Blockers/Blocking/Children/Linked
@@ -82,6 +82,8 @@ Usage: ${cmd} <command> [args]
   set <id> --<field> <value> [--<field> <value>...]
                             Set several fields in one change: assignee, leader, priority or a field the
                             store declares. "" removes one. A refused value changes nothing
+  tags [topic...]           Tags in use now, to pick from for a new ticket. With topics: tags named like each,
+                            and tags on tickets with it in the title. --all: every tag
   ready                     Open/in_progress non-epic tickets whose deps are all closed
   query [jq-filter]         Print tickets as JSONL, filtered by jq when a filter is given
 `;
@@ -201,6 +203,10 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
   edit <id>                Open ticket in $EDITOR
   add-note <id> [text]     Append timestamped note (or pipe via stdin).
                            ${NOTE_KEEPS_SCOPE}
+  tags [topic...]          Tags on the newest tickets, most used first: pick from these for a new ticket.
+                           With topics: the tags named like each (count, last used) and the tags on the
+                           newest tickets with it in the title
+  tags --all               Every tag, most used first
   query [jq-filter]        Output tickets as JSONL (includes full_path)
   sync                     Share tickets through git now: commit changed ticket files, fetch, merge,
                            push. Leaves a broken ticket file out and names it (exit 1). With

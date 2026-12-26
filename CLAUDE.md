@@ -34,6 +34,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `custom-ticket-status.ts` — `CustomTicketStatus` (user-named status like `p2`) + `CustomTicketStatusParser` (the ONE validation rule). No behavior of its own: `DepGraph` treats only `open`/`in_progress` as active, and a custom status blocks unless `done_statuses` lists it
 - `clock.ts` — `Clock`/`SystemClock`/`FixedClock`: bash `_iso_date`'s `%Y-%m-%dT%H:%M:%SZ`, injected so written bytes are testable
 - `git.ts` — the only place git is invoked: repo root, `user.name` (probes answer `undefined`, never throw), `commitAncestry` (`promote`'s merge-base check), and `commitOnlyFile` (one file via `git commit --only`, every other index entry untouched)
+- `tag-usage.ts` — `TagUsages`/`TagTopic`: tag counts, last use (by `created_iso`) and topic matching for `tags`
 - `slug.ts` — title → filename, collision suffixes
 - `text.ts` — `LINE_SEPARATOR`; import it rather than re-declaring `"\n"` in a seventh module
 - `dep-graph.ts` — `DepGraph`: ready/blocked, completed epics, cycles, dependency-tree layout rows. `ready` excludes `type: epic` (divergence #23); `completedEpics()` is one round of "epic with >=1 dep, all closed"

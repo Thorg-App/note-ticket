@@ -31,6 +31,7 @@ import { SetCommand } from "./commands/set.js";
 import { ShowCommand } from "./commands/show.js";
 import { STATUS_WRAPPERS, StatusCommand, type StatusWrapper } from "./commands/status.js";
 import { SyncCommand } from "./commands/sync.js";
+import { TagsCommand } from "./commands/tags.js";
 import { UndepCommand } from "./commands/undep.js";
 import { UnlinkCommand } from "./commands/unlink.js";
 import { UseRepoCommand } from "./commands/use-repo.js";
@@ -118,6 +119,10 @@ class Cli {
                 // The store, not loadAll(): `closed` orders by file mtime and reads only the
                 // most recently modified files.
                 return Cli.read(stores, args, (store, options, rules) => ClosedCommand.render(store, options, rules.doneStatuses));
+            case "tags":
+                // Not Cli.read: its positionals are topics, and it refuses the flags the listing commands skip.
+                process.stdout.write(TagsCommand.render(stores.forReadCommand().loadAll(), args, environment.programName));
+                return ExitCode.SUCCESS;
             case "query":
                 // Not Cli.read: `query` may hand its output to jq and exit with jq's code,
                 // so it owns its own writing.

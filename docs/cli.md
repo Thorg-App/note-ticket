@@ -210,7 +210,7 @@ Without them every command behaves as described elsewhere on this page.
   - A required field missing on `create` fails (exit 1, nothing written, no id claimed):
     `Error: this ticket store requires mechanic: pass --mechanic <value> (set in <config>)`.
 - `tags_required` (default `false`): `create` without non-empty `--tags` fails the same way:
-  `Error: this ticket store requires tags: pass --tags a,b (set in <config>)`.
+  `Error: this ticket store requires tags: pass --tags a,b (set in <config>). Tags in use: ticket tags [topic...]`.
 - `default_assignee_from_git` (default `true`): `false` makes `create` without `-a` write no `assignee` line.
 - `commit_ticket_changes` (default `false`): after `create`, `set`, `queue`, `start`, `close`, `reopen`
   and `status` succeed, the ONE ticket file is committed in the git repo that holds it. Your
@@ -541,6 +541,21 @@ modified first. It looks only at the 100 most recently modified ticket files, so
 ticket closed long ago is not listed however large `--limit` is. `--limit=N` takes a
 plain count of rows and defaults to 20; anything else is rejected. A symlinked ticket
 file is ordered by the link's own modification time, as `ls -t` orders it.
+
+## Tags in use
+
+Pick the tags of a new ticket from the ones the store uses now:
+
+```bash
+ticket tags              # the 40 most used tags on the newest 200 tickets
+ticket tags ramp "trust gate"   # per topic: the tags that match it
+ticket tags --all        # every tag, most used first
+```
+
+"Newest" goes by `created_iso`; closed tickets count too. For each topic there are two lines: the tags named like it,
+with ticket count and the date of the newest ticket that carries it, and the 15 most used tags on the newest 50
+tickets with the topic in the title. A topic matches in any case from the start of a word (`ui` is not in `build`);
+space, `-` and `_` are the same. Another flag, or `--all` with a topic, is an error.
 
 ## Scripting
 

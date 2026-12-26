@@ -115,7 +115,7 @@ export class CreateCommand {
             ),
         };
         // WHY before the id: a refused ticket must not claim a number from the counter.
-        CreateCommand.requireStoreRules(rules, options);
+        CreateCommand.requireStoreRules(rules, options, environment.programName);
         // WHY the parent first: an unresolvable parent must fail before an id is claimed from
         // the counter (a remote write and up to a few seconds of waiting).
         const parentId = CreateCommand.parentId(store, options.parent);
@@ -135,13 +135,14 @@ export class CreateCommand {
     }
 
     /** @throws CliError naming the missing flag and the config that requires it — nothing is written. */
-    private static requireStoreRules(rules: TicketStoreRules, options: CreateOptions): void {
+    private static requireStoreRules(rules: TicketStoreRules, options: CreateOptions, programName: string): void {
         // WHY the leader too: a config may still declare it, with `required`.
         const values = new Map([...options.declaredFieldValues, [TicketField.LEADER, options.leader]]);
         const missing = rules.missingOnCreate(options.tags, values);
         if (missing !== undefined) {
+            const hint = missing.what === TicketField.TAGS ? `. Tags in use: ${programName} tags [topic...]` : "";
             throw new CliError(
-                `this ticket store requires ${missing.what}: pass ${missing.flagUsage} (set in ${rules.configPath})`,
+                `this ticket store requires ${missing.what}: pass ${missing.flagUsage} (set in ${rules.configPath})${hint}`,
             );
         }
     }

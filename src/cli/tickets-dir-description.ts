@@ -100,7 +100,7 @@ export class TicketsDirDescription {
             lines.push("    Board: `board [--leader=X]` prints the tickets by what they need next.");
         }
         if (rules.tagsRequired) {
-            lines.push("    Tags are required: `create` fails without `--tags a,b`.");
+            lines.push("    Tags are required: `create` fails without `--tags a,b`. `tags [topic...]` shows those in use.");
         }
         if (!rules.defaultAssigneeFromGit) {
             lines.push("    No default assignee: `create` writes `assignee` only when `-a` is given.");
