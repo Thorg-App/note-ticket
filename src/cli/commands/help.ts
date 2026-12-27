@@ -89,6 +89,8 @@ Usage: ${cmd} <command> [args]
   tags [N]                  The N most used tags [default: 40], to pick from for a new ticket. --all: every tag
   tags <topic>...           Tags named like each topic, and tags on tickets with it in the title
   ready                     Open/in_progress non-epic tickets whose deps are all closed
+  stuck [--hours=N]         JSON array of tickets that will not move by themselves: why, how sure, whom they hold up.
+                            --hours: in_progress longer than this is likely stuck [default: 12]
   query [jq-filter]         Print tickets as JSONL, filtered by jq when a filter is given
 `;
     }
@@ -209,6 +211,13 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
   ls|list [--status=X] [-a X] [-T X]   List tickets
   ready [-a X] [-T X]      List open/in-progress tickets with deps resolved (never epics)
   blocked [-a X] [-T X]    List open/in-progress tickets with unresolved deps
+  stuck [--hours=N] [--leader=X] [-a X] [-T X]
+                           Tickets that will not move unless someone steps in. JSON array, [] when none:
+                           {"stuck": [{"type", "confidence", "why"}], "holds_up": [<ids that wait on it,
+                           also through others>], "ticket": <its query object>}. Certain ones first
+                             certain: dep_cycle | dropped_dep | missing_dep (no ticket has that id)
+                                      | done_dep (status done does not unblock: close it)
+                             likely:  punted_dep | long_in_progress (longer than N hours [default: 12]; no epics)
   board [--all] [--leader=X] [-a X] [-T X]
                            Tickets under the sections the store's ticket_config.json names ("board"),
                            each once, in the first section it fits. (3h): time since the file changed.

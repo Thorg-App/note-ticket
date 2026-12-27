@@ -31,6 +31,7 @@ import { ReplacesCommand } from "./commands/replaces.js";
 import { SetCommand } from "./commands/set.js";
 import { ShowCommand } from "./commands/show.js";
 import { STATUS_WRAPPERS, StatusCommand, type StatusWrapper } from "./commands/status.js";
+import { StuckCommand } from "./commands/stuck.js";
 import { SyncCommand } from "./commands/sync.js";
 import { TagsCommand } from "./commands/tags.js";
 import { UndepCommand } from "./commands/undep.js";
@@ -117,6 +118,9 @@ class Cli {
             case "board":
                 // Not Cli.read: it refuses the arguments the listing commands skip.
                 return Cli.board(stores, args, environment);
+            case "stuck":
+                // Not Cli.read: it refuses the arguments the listing commands skip.
+                return Cli.stuck(stores, args, environment);
             case "closed":
                 // The store, not loadAll(): `closed` orders by file mtime and reads only the
                 // most recently modified files.
@@ -203,6 +207,13 @@ class Cli {
         const store = stores.forReadCommand();
         const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
         process.stdout.write(BoardCommand.render(store, args, rules, environment));
+        return ExitCode.SUCCESS;
+    }
+
+    private static stuck(stores: StoreResolver, args: readonly string[], environment: CommandEnvironment): number {
+        const store = stores.forReadCommand();
+        const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
+        process.stdout.write(StuckCommand.render(store.loadAll(), args, rules, environment));
         return ExitCode.SUCCESS;
     }
 

@@ -32,13 +32,22 @@ export class ListOptions {
         readonly limitText: string | undefined,
         /** Skipped arguments that are not flags. Only `queued` reads them, to catch a mistyped `queue <id>`. */
         readonly positionals: readonly string[],
-        /** Skipped arguments that look like flags. Only `board` reads them, to refuse a typo. */
+        /** Skipped arguments that look like flags. Read through `strayArgument`, to refuse a typo. */
         readonly unknownFlags: readonly string[],
     ) {}
 
     /** Assignee + tag only — the filter of every command that fixes the status itself. */
     get filterIgnoringStatus(): TicketFilter {
         return this.filter.ignoringStatus();
+    }
+
+    /** The first argument the listing commands skip (`--limit=` included), for a command that refuses it instead. */
+    get strayArgument(): string | undefined {
+        return (
+            this.unknownFlags[0] ??
+            this.positionals[0] ??
+            (this.limitText === undefined ? undefined : `${OPTION_LIMIT}${this.limitText}`)
+        );
     }
 
     /**

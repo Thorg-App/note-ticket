@@ -11,6 +11,7 @@
 - `ticket help` says that the frontmatter is mainly for reading: change it with the commands.
 
 ### Added
+- `ticket stuck [--hours=N]`: the tickets that will not move unless someone steps in, as a JSON array with type, confidence (`certain`, `likely`), reason, the tickets each holds up, and its metadata. Certain: a dependency cycle, a dropped or missing dependency, a dependency in the legacy status `done`. Likely: a punted dependency, `in_progress` for longer than N hours (default 12).
 - A ticket can replace others (upgrade, redo, revert): `ticket replaces <id> <old-id> [<old-id>...]`, `ticket unreplaces <id> <old-id>` and `create --replaces <old-id>[,<old-id>...]`. Stored in both files, `replaces` in the new ticket and `replaced_by` in the old one. `show` prints `## Replaced by` (first) and `## Replaces`. The status of the old ticket never changes. New exit code 4 of `create`: the ticket is created, but an old one was not updated. Library: `Ticket.replaces`, `Ticket.replacedBy`, `TicketField.REPLACES`, `TicketField.REPLACED_BY`, `TicketRelation.REPLACES`, `TicketRelation.REPLACED_BY`.
 - `ticket tags [N]`: the N (default 40) most used tags; `ticket tags <topic>...`: the tags that match each topic. So a new ticket reuses a tag. `--all` lists every tag. The `tags_required` error of `create` names it.
 - `board`: a section MAY select `"status": ["queued:blocked"]`, the queued tickets with a dependency that is not closed.

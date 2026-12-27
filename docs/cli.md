@@ -528,6 +528,38 @@ recorded, by contrast: `ticket dep a a` is a graph error `dep cycle` reports. `u
 was nothing to remove; `unlink` decides that from the FIRST ticket's links and then clears both
 sides.
 
+## Stuck tickets
+
+`stuck` prints the tickets that will not move unless someone steps in, as one JSON array (`[]` when there are none),
+certain ones first. It changes nothing.
+
+```json
+[{
+  "stuck": [{"type": "dropped_dep", "confidence": "certain", "why": "Depends on tid_5_e [closed__dropped]: its work was dropped"}],
+  "holds_up": ["tid_9_e"],
+  "ticket": {"id": "tid_7_e", "title": "...", "status": "queued", "full_path": "..."}
+}]
+```
+
+| type | confidence | the ticket | way out |
+|---|---|---|---|
+| `dep_cycle` | certain | waits on itself through its dependencies | `undep` one step of the cycle |
+| `dropped_dep` | certain | depends on a ticket in one of the store's `dropped_statuses` | `undep`, or drop it too |
+| `missing_dep` | certain | depends on an id that no ticket has | `undep` |
+| `done_dep` | certain | depends on a ticket with the legacy status `done`, which does not unblock | `close` that ticket |
+| `punted_dep` | likely | depends on a `punted` ticket | reopen that ticket, or `undep` |
+| `long_in_progress` | likely | is `in_progress` for longer than `--hours=N` (default 12), by `status_updated_iso`; never an epic | look whether someone still works on it |
+
+- `ticket` is the object `query` prints. `holds_up`: the unfinished tickets that wait on it, also through others. They
+  are not listed as stuck themselves: they move again once this one does.
+- A ticket that waits for a person is not `in_progress`: set it to `open` or to a custom status such as `waiting`.
+- A store that lists a dropped status in `done_statuses` says it unblocks, so `stuck` does not report it.
+- It takes the filters of `ls` (`--leader=X`, `-T tag`, ...) and refuses any other argument.
+
+```bash
+ticket stuck | jq '.[] | select(any(.stuck[]; .confidence == "certain")) | .ticket.id'
+```
+
 ## Replacing a ticket
 
 A new ticket can replace old ones: an upgrade, a redo, a revert. Both files say so, `replaces: [<old ids>]` in

@@ -38,10 +38,7 @@ export class BoardCommand {
             args.filter((arg) => arg !== ALL_FLAG),
             rules.declaredFieldNames,
         );
-        const stray =
-            options.unknownFlags[0] ??
-            options.positionals[0] ??
-            (options.limitText === undefined ? undefined : `--limit=${options.limitText}`);
+        const stray = options.strayArgument;
         if (stray !== undefined) {
             // WHY not skipped as `ls` does: `board bob` would print everyone's tickets as if they were bob's.
             throw new UsageError([

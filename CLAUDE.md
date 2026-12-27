@@ -38,6 +38,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `slug.ts` — title → filename, collision suffixes
 - `text.ts` — `LINE_SEPARATOR`; import it rather than re-declaring `"\n"` in a seventh module
 - `dep-graph.ts` — `DepGraph`: ready/blocked, completed epics, cycles, dependency-tree layout rows. `ready` excludes `type: epic` (divergence #23); `completedEpics()` is one round of "epic with >=1 dep, all closed"
+- `stuck-tickets.ts` — `StuckTickets`: tickets that will not move by themselves; type, confidence, reason. Only the root ticket is stuck, the ones behind it are `holdsUpIds`
 - `ticket-queue.ts` — `TicketQueue`: the processing order, computed at READ time. A command MUST NOT rewrite the tickets behind the one it changes
 - `queue-update.ts` — `QueueUpdate`: the ONE way into `queued` (refuses only a cycle; throws, `main.ts` adopts). Open deps are no refusal: `TicketQueue` holds such a ticket
 - `epic-auto-close.ts` — `EpicAutoClose.closedEpics()`: the pure auto-close run, iterated to a FIXED POINT so the command is idempotent. Shared by CLI `auto-close-epics` and `TicketManager.autoCloseEpics`
