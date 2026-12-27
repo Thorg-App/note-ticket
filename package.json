@@ -1,6 +1,6 @@
 {
   "name": "note-ticket",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Markdown-frontmatter ticket tracker: `ticket` CLI plus a TicketManager library API",
   "license": "MIT",
   "repository": {
