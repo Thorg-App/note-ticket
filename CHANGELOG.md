@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Changed
 - A dropped ticket blocks the tickets that depend on it. New store rule `dropped_statuses` (default `["closed__dropped"]`): such a status closes the ticket (`closed`, `closed_iso`), but dependents stay blocked and an epic over it is not auto-closed. `status <id> closed__dropped` names the tickets it leaves blocked. A store that lists `closed__dropped` in `done_statuses` keeps the old behavior until it removes it there. Library: `DoneStatuses.dropped`, `isDropped`, `unlocksDependents`, `insteadOfPlainClosed`; `countsAsClosed` and `DepGraph.isClosed` include dropped tickets.
 - `queued` now means handed off: the ticket starts at its turn, once its dependencies are closed. `queue` and `status <id> queued` accept a ticket with a dependency that is not closed and print `Waits on: <id> [<status>]`. `dep` on a queued ticket keeps it queued, and no longer commits. `next` offers the ticket when the last dependency closes.
