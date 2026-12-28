@@ -134,6 +134,11 @@ export class TicketsDirDescription {
                     "Close those with a done or dropped status.",
             );
         }
+        if (rules.knownStatusesOnlyForTags.length > 0) {
+            lines.push(
+                `    Only built-in and the statuses above for tickets tagged: ${rules.knownStatusesOnlyForTags.join(", ")}.`,
+            );
+        }
         return lines;
     }
 }

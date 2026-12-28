@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Store rule `known_statuses_only_for_tags` (default none): a ticket with a listed tag takes only the built-in and configured statuses. `status` refuses another one and points to `queue`, `promote` skips the ticket, `ticket sync` warns about a ticket that already has one. Library: `UnknownStatusRefusedError`, `TicketStoreRules.knownStatuses`, `unknownStatusTag`.
+
 ## [0.3.0] - 2026-12-27
 
 ## [0.2.0] - 2026-12-27

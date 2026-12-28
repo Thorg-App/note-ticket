@@ -173,6 +173,21 @@ def step_ann_and_bob(context, ticket_id):
     (remote / 'pushes').unlink()
 
 
+@given(r"Ann's repo takes only known statuses for tag \"(?P<tag>[^\"]+)\"")
+def step_known_statuses_rule(context, tag):
+    config = _clone(context, 'Ann') / TICKET_CONFIG_RELATIVE_PATH
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({'known_statuses_only_for_tags': [tag]}))
+
+
+@given(r'Ann hand-edits ticket "(?P<ticket_id>[^"]+)" to status "(?P<status>[^"]+)" with tag "(?P<tag>[^"]+)"')
+def step_hand_edit_status(context, ticket_id, status, tag):
+    path = _clone(context, 'Ann') / '_tickets' / f'{ticket_id}.md'
+    text = path.read_text()
+    assert 'status: open' in text, text
+    path.write_text(text.replace('status: open', f'status: {status}\ntags: [{tag}]'))
+
+
 @given(r'the tickets repo syncs by itself')
 def step_sync_rule(context):
     ann = _clone(context, 'Ann')

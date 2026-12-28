@@ -96,7 +96,7 @@ const manager = FileTicketManager.forDirectory(tmpDir, {
 | `list()` | `readonly Ticket[]` | Every ticket, byte-wise path order — the order `ticket ls` / `query` use. |
 | `get(id)` | `Ticket` | Partial ids allowed; see **Id resolution**. |
 | `create(input)` | `Ticket` | Writes a new file at the TOP level of the tickets dir. |
-| `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed: `closed` or one of the store config's `done_statuses` or `dropped_statuses`). Throws `PlainCloseRefusedError` for `closed` on a ticket with a refused tag. `queued`: a ticket that is already queued is returned unchanged and not written (its stamp is its place in the queue). |
+| `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed: `closed` or one of the store config's `done_statuses` or `dropped_statuses`). Throws `PlainCloseRefusedError` for `closed` on a ticket with a refused tag, `UnknownStatusRefusedError` for an unconfigured status on a ticket with a tag in `known_statuses_only_for_tags`. `queued`: a ticket that is already queued is returned unchanged and not written (its stamp is its place in the queue). |
 | `autoCloseEpics()` | `readonly Ticket[]` | Closes every epic whose deps are all closed; see **Epics**. |
 | `addNote(id, note)` | `void` | APPENDS a timestamped note under `## Notes`; touches nothing else. |
 | `save(ticket)` | `void` | Persists a ticket you edited through the `with…` accessors. |
@@ -356,6 +356,7 @@ const queued = QueueUpdate.queued(ticket, tickets, behindIds, nowIso, doneStatus
 | `FileSystemError` | The OS refused a read/write/list (EACCES, EROFS, ENOSPC, …). | `path`, `code` |
 | `TicketChangedMeanwhileError` | In a store with `sync_ticket_changes`: the file changed, moved or was deleted since this manager read it. That ticket is not written; `get` it again and redo the change. `autoCloseEpics` keeps the epics it had already closed. | `ticketId`, `path` |
 | `PlainCloseRefusedError` | `setStatus(id, "closed")` on a ticket carrying a tag the store config lists in `plain_close_refused_for_tags`. Nothing is written. | `ticketId`, `tag`, `allowedStatuses` (the config's `done_statuses`, then `dropped_statuses`; empty without `done_statuses`) |
+| `UnknownStatusRefusedError` | `setStatus` to a status that is neither built in nor configured, on a ticket carrying a tag in `known_statuses_only_for_tags`. Nothing is written. | `ticketId`, `tag`, `status`, `allowedStatuses` |
 | `QueueCycleError` | `QueueUpdate.queued` would put a ticket behind itself. | `ticketId`, `pathIds` |
 | `TicketConfigError` | A config is not a JSON object, holds a key of the wrong type, or names a `tickets_repo` that is missing (`forRepository`, `TicketsDirectory.resolve`). | `configPath` |
 

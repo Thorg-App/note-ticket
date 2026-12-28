@@ -20,7 +20,7 @@ import { TicketNote } from "../core/ticket-note.js";
 import { TicketsDirectory, TicketStore } from "../core/ticket-store.js";
 import { TicketStoreRules } from "../core/ticket-store-rules.js";
 import type { NewTicketInput, TicketManager } from "./ticket-manager.js";
-import { AmbiguousTicketIdError, PlainCloseRefusedError, TicketNotFoundError } from "./ticket-manager-error.js";
+import { AmbiguousTicketIdError, PlainCloseRefusedError, UnknownStatusRefusedError, TicketNotFoundError } from "./ticket-manager-error.js";
 
 /** The `assignee:` line is omitted entirely when `git config user.name` says nothing. */
 const NO_ASSIGNEE = "";
@@ -141,6 +141,10 @@ export class FileTicketManager implements TicketManager {
         const refusedTag = rules.plainCloseRefusedTag(ticket, status);
         if (refusedTag !== undefined) {
             throw new PlainCloseRefusedError(ticket.id, refusedTag, rules.doneStatuses.insteadOfPlainClosed);
+        }
+        const unknownTag = rules.unknownStatusTag(ticket, status);
+        if (unknownTag !== undefined) {
+            throw new UnknownStatusRefusedError(ticket.id, unknownTag, status, rules.allowedStatusesFor(ticket));
         }
         const updated = StatusUpdate.applied(ticket, status, this.clock.nowIso(), rules.doneStatuses);
         this.store.save(updated);

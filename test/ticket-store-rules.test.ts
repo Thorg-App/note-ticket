@@ -35,6 +35,22 @@ function ticketWith(lines: readonly string[]): Ticket {
     return Ticket.parse("/t/a.md", ["---", "id: a", 'title: "a"', "status: open", ...lines, "---", ""].join("\n"));
 }
 
+describe("TicketStoreRules.unknownStatusTag", () => {
+    const rules = rulesOf({ known_statuses_only_for_tags: ["agent-task"], done_statuses: ["closed__merged"] });
+
+    it("GIVEN a listed tag and an unconfigured status THEN names the tag", () => {
+        assert.equal(rules.unknownStatusTag(ticketWith(["tags: [agent-task]"]), "waiting_on_deps"), "agent-task");
+    });
+
+    it("GIVEN a listed tag and a configured status THEN allows it", () => {
+        assert.equal(rules.unknownStatusTag(ticketWith(["tags: [agent-task]"]), "closed__merged"), undefined);
+    });
+
+    it("GIVEN no listed tag THEN allows any status", () => {
+        assert.equal(rules.unknownStatusTag(ticketWith([]), "waiting_on_deps"), undefined);
+    });
+});
+
 describe("TicketStoreRules.parsed defaults", () => {
     it("GIVEN an empty config THEN nothing changes the defaults", () => {
         assert.equal(rulesOf({}).changesDefaults, false);

@@ -65,6 +65,8 @@ export interface TicketManager {
      *
      * @throws PlainCloseRefusedError for `closed` on a ticket carrying a tag the store's
      *   `plain_close_refused_for_tags` lists; nothing is written.
+     * @throws UnknownStatusRefusedError for a status that is neither built in nor configured, on a
+     *   ticket carrying a tag in `known_statuses_only_for_tags`; nothing is written.
      */
     setStatus(id: string, status: TicketStatus): Ticket;
 

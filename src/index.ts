@@ -10,7 +10,7 @@
 
 export type { NewTicketInput, TicketManager } from "./lib/ticket-manager.js";
 export { FileTicketManager, type FileTicketManagerOptions, TICKET_ID_COUNTER_WARNING_TYPE } from "./lib/file-ticket-manager.js";
-export { AmbiguousTicketIdError, PlainCloseRefusedError, TicketNotFoundError } from "./lib/ticket-manager-error.js";
+export { AmbiguousTicketIdError, PlainCloseRefusedError, TicketNotFoundError, UnknownStatusRefusedError } from "./lib/ticket-manager-error.js";
 
 export {
     Ticket,

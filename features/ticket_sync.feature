@@ -37,6 +37,14 @@ Feature: Sync tickets through git
     And Ann runs "ticket sync"
     Then the remote ticket "shared-001" should contain "note by Ann"
 
+  Scenario: sync warns about a hand-edited unknown status and still shares it
+    Given Ann's repo takes only known statuses for tag "agent-task"
+    And Ann hand-edits ticket "shared-001" to status "waiting_on_deps" with tag "agent-task"
+    When Ann runs "ticket sync"
+    Then the command should succeed
+    And stderr should contain "ticket shared-001 is tagged 'agent-task' but has the unknown status 'waiting_on_deps'"
+    And the remote ticket "shared-001" should contain "status: waiting_on_deps"
+
   Scenario: sync with nothing to do says so
     When Ann runs "ticket sync"
     Then the output should be "Tickets are in sync"

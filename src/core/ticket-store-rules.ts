@@ -35,6 +35,8 @@ export const PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY = "plain_close_refused_for_tags";
 
 /** Config key: free text appended to the plain-close refusal (e.g. when to use each done status). */
 export const PLAIN_CLOSE_HINT_KEY = "plain_close_hint";
+/** Config key: tags whose tickets take only built-in and configured statuses. */
+export const KNOWN_STATUSES_ONLY_FOR_TAGS_KEY = "known_statuses_only_for_tags";
 /** Config key: the sections `board` prints (`BoardLayout`). */
 export const BOARD_KEY = "board";
 
@@ -112,7 +114,7 @@ export interface MissingCreateValue {
  */
 export class TicketStoreRules {
     /** A store without a config, or with a config that sets none of the rule keys. */
-    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, false, DoneStatuses.DEFAULT, [], "", undefined);
+    static readonly NONE = new TicketStoreRules(undefined, [], true, false, false, false, DoneStatuses.DEFAULT, [], "", [], undefined);
 
     private constructor(
         /** The config these rules came from; `undefined` for `NONE`. */
@@ -128,6 +130,8 @@ export class TicketStoreRules {
         readonly plainCloseRefusedForTags: readonly string[],
         /** Text appended to the plain-close refusal; empty for none. */
         readonly plainCloseHint: string,
+        /** Tickets carrying any of these tags take only `knownStatuses`. */
+        readonly knownStatusesOnlyForTags: readonly string[],
         /** `undefined` when the config has no `board`. */
         readonly board: BoardLayout | undefined,
     ) {}
@@ -155,8 +159,9 @@ export class TicketStoreRules {
             TicketStoreRules.booleanOf(configPath, config, COMMIT_TICKET_CHANGES_KEY, false),
             TicketStoreRules.booleanOf(configPath, config, SYNC_TICKET_CHANGES_KEY, false),
             TicketStoreRules.doneStatusesOf(configPath, config),
-            TicketStoreRules.refusedTagsOf(configPath, config[PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY]),
+            TicketStoreRules.tagListOf(configPath, config, PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY),
             TicketStoreRules.hintOf(configPath, config[PLAIN_CLOSE_HINT_KEY]),
+            TicketStoreRules.tagListOf(configPath, config, KNOWN_STATUSES_ONLY_FOR_TAGS_KEY),
             TicketStoreRules.boardOf(configPath, config[BOARD_KEY], declaredFields),
         );
     }
@@ -177,6 +182,7 @@ export class TicketStoreRules {
             !isDeepStrictEqual(this.doneStatuses.forSameLeader, DoneStatuses.DEFAULT.forSameLeader) ||
             !isDeepStrictEqual(this.doneStatuses.dropped, DoneStatuses.DEFAULT.dropped) ||
             this.plainCloseRefusedForTags.length > 0 ||
+            this.knownStatusesOnlyForTags.length > 0 ||
             this.board !== undefined
         );
     }
@@ -191,6 +197,25 @@ export class TicketStoreRules {
             return undefined;
         }
         return this.plainCloseRefusedForTags.find((tag) => ticket.hasTag(tag));
+    }
+
+    /** The built-in statuses, then the configured ones that close a ticket. */
+    get knownStatuses(): readonly string[] {
+        const { custom, forSameLeader, dropped } = this.doneStatuses;
+        return [...VALID_TICKET_STATUSES, ...custom, ...forSameLeader, ...dropped];
+    }
+
+    /** `knownStatuses` without plain `closed` when the ticket's tags refuse it. */
+    allowedStatusesFor(ticket: Ticket): readonly string[] {
+        return this.knownStatuses.filter((known) => this.plainCloseRefusedTag(ticket, known) === undefined);
+    }
+
+    /** The tag that forbids `status` on `ticket` because no one configured it, or `undefined` when it may have it. */
+    unknownStatusTag(ticket: Ticket, status: string): string | undefined {
+        if (this.knownStatuses.includes(status)) {
+            return undefined;
+        }
+        return this.knownStatusesOnlyForTags.find((tag) => ticket.hasTag(tag));
     }
 
     /**
@@ -336,13 +361,13 @@ export class TicketStoreRules {
         return value;
     }
 
-    private static refusedTagsOf(configPath: string, value: unknown): readonly string[] {
-        const tags = TicketStoreRules.stringListOf(configPath, PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY, value);
+    private static tagListOf(configPath: string, config: Record<string, unknown>, key: string): readonly string[] {
+        const tags = TicketStoreRules.stringListOf(configPath, key, config[key]);
         const bad = tags.find((tag) => !TAG_PATTERN.test(tag));
         if (bad !== undefined) {
             throw new TicketConfigError(
                 configPath,
-                `lists ${JSON.stringify(bad)} in "${PLAIN_CLOSE_REFUSED_FOR_TAGS_KEY}", which must be ${TAG_RULE}`,
+                `lists ${JSON.stringify(bad)} in "${key}", which must be ${TAG_RULE}`,
                 RULES_FIX_HINT,
             );
         }

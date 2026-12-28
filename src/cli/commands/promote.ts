@@ -12,7 +12,7 @@ import { TicketStoreRules } from "../../core/ticket-store-rules.js";
 import { CliError, UsageError } from "../cli-error.js";
 import type { CommandEnvironment } from "../command-environment.js";
 import { ExitCode } from "../exit-codes.js";
-import { PlainCloseRefusal } from "../plain-close-refusal.js";
+import { StatusRefusal } from "../status-refusal.js";
 import { TicketChangeCommit } from "../ticket-change-commit.js";
 import { TicketRow } from "../ticket-row.js";
 import { TicketStatusArgument } from "./status.js";
@@ -126,7 +126,7 @@ export class PromoteCommand {
             if (verdict.kind !== "merged") {
                 continue;
             }
-            const refusal = PlainCloseRefusal.messageFor(rules, ticket, options.to, environment.programName);
+            const refusal = StatusRefusal.messageFor(rules, ticket, options.to, environment.programName);
             if (refusal !== undefined) {
                 PromoteCommand.warn(`${refusal}. It is not promoted.`);
                 continue;

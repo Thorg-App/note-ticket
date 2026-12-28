@@ -45,3 +45,24 @@ export class PlainCloseRefusedError extends Error {
         this.name = new.target.name;
     }
 }
+
+/**
+ * `setStatus` to a status that is neither built in nor configured, on a ticket whose tag the store's
+ * config lists under `known_statuses_only_for_tags`. Nothing was written.
+ */
+export class UnknownStatusRefusedError extends Error {
+    constructor(
+        readonly ticketId: string,
+        /** The configured tag the ticket carries. */
+        readonly tag: string,
+        readonly status: string,
+        /** The built-in statuses, then the configured closing ones; no `closed` where the ticket refuses it. */
+        readonly allowedStatuses: readonly string[],
+    ) {
+        super(
+            `ticket ${ticketId} is tagged '${tag}'; status '${status}' is refused for it. ` +
+                `Use one of: ${allowedStatuses.join(", ")}.`,
+        );
+        this.name = new.target.name;
+    }
+}
