@@ -97,7 +97,7 @@ const manager = FileTicketManager.forDirectory(tmpDir, {
 | `get(id)` | `Ticket` | Partial ids allowed; see **Id resolution**. |
 | `create(input)` | `Ticket` | Writes a new file at the TOP level of the tickets dir. |
 | `setStatus(id, status)` | `Ticket` | Restamps `status_updated_iso` (even when the status is unchanged), and `closed_iso` (which exists exactly while the ticket is closed: `closed` or one of the store config's `done_statuses` or `dropped_statuses`). Throws `PlainCloseRefusedError` for `closed` on a ticket with a refused tag, `UnknownStatusRefusedError` for an unconfigured status on a ticket with a tag in `known_statuses_only_for_tags`. `queued`: a ticket that is already queued is returned unchanged and not written (its stamp is its place in the queue). |
-| `autoCloseEpics()` | `readonly Ticket[]` | Closes every epic whose deps are all closed; see **Epics**. |
+| `autoCloseEpics()` | `readonly Ticket[]` | Closes every epic whose deps and descendants are all done; see **Epics**. |
 | `addNote(id, note)` | `void` | APPENDS a timestamped note under `## Notes`; touches nothing else. |
 | `save(ticket)` | `void` | Persists a ticket you edited through the `with…` accessors. |
 
@@ -190,8 +190,8 @@ is the runtime list, for validating text you got from a user.
 ### Epics
 
 A ticket with `type: "epic"` tracks other tickets instead of being work itself.
-`autoCloseEpics()` closes every epic whose dependencies are **all** closed and returns them
-in their closed form; nothing else in the API ever closes an epic, so the statement "this
+`autoCloseEpics()` closes every epic whose dependencies and descendants (by `parent`, at any
+depth) are **all** done and returns them in their closed form; nothing else in the API ever closes an epic, so the statement "this
 body of work is finished" is only made when your app asks for it.
 
 ```typescript
@@ -200,9 +200,9 @@ for (const epic of manager.autoCloseEpics()) {
 }
 ```
 
-- An epic with **no** dependencies is left alone: it tracks nothing.
+- An epic with **no** dependencies and **no** children is left alone: it tracks nothing.
 - A `punted` epic is left alone; only `open`/`in_progress` epics are candidates.
-- The run settles to a **fixed point** — an epic depending only on other epics the same run
+- The run settles to a **fixed point** — an epic waiting only on other epics the same run
   closes is closed by that run — so an immediate second call returns an empty list.
 - Every ticket a run closes carries the same `closed_iso`: one call is one event.
 - `DepGraph.ready()` **excludes epics**, so an epic never shows up as actionable work.
@@ -210,7 +210,8 @@ for (const epic of manager.autoCloseEpics()) {
   and `EpicAutoClose.closedEpics(tickets, nowIso, doneStatuses)` is the whole pure computation, for
   previewing a full run without writing anything.
 - A dependency counts as closed when its status is `closed` or one of the store config's
-  `done_statuses` (see below). A dropped dependency (`dropped_statuses`) does not count: the epic stays open.
+  `done_statuses` (see below). A dropped dependency (`dropped_statuses`) does not count: the epic stays open. The same
+  statuses apply to descendants.
 
 ## `Ticket`
 
@@ -300,7 +301,7 @@ const { doneStatuses } = TicketStoreRules.forStoreRoot(storeRoot);  // the dir h
 const graph = DepGraph.build(manager.list(), doneStatuses);
 
 graph.ready();                  // readonly Ticket[]      open/in_progress NON-EPIC, every dep closed
-graph.completedEpics();         // readonly Ticket[]      open/in_progress epics, >=1 dep, all closed
+graph.completedEpics();         // readonly Ticket[]      open/in_progress epics, >=1 dep or child, all deps and descendants done
 graph.blocked();                // readonly BlockedTicket[]  { ticket, blockerIds }
 graph.blockerIdsOf(id);         // readonly string[]      deps that are not closed
 graph.activeDependents(id);     // readonly Ticket[]      what closing `id` would unblock

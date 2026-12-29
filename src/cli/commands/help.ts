@@ -183,7 +183,7 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
                            The same for several fields in one change (one commit); "" removes a field.
                            All or nothing: a refused value changes no field
   set <id> priority <0-4>  Set priority, 0=highest; raises a queued ticket
-  auto-close-epics         Close every epic whose dependencies are all closed
+  auto-close-epics         Close every epic whose deps and descendants (by parent) are all done
   promote --from <status> --to <status> --commits-field <field> --into <ref>
                            Set --to on every --from ticket whose <field> entries
                            (<repo dir>:<sha>, dir relative to the directory holding

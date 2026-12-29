@@ -297,6 +297,14 @@ def step_ticket_has_type(context, ticket_id, ticket_type):
     ticket_path.write_text(content)
 
 
+@given(r'ticket "(?P<ticket_id>[^"]+)" has parent "(?P<parent_id>[^"]+)"')
+def step_ticket_has_parent(context, ticket_id, parent_id):
+    """Add the `parent` field, which a ticket created without `--parent` does not have."""
+    ticket_path = find_ticket_file(context, ticket_id)
+    content = ticket_path.read_text()
+    ticket_path.write_text(content.replace('\n---\n', f'\nparent: {parent_id}\n---\n', 1))
+
+
 @given(r'ticket "(?P<ticket_id>[^"]+)" depends on "(?P<dep_id>[^"]+)"')
 def step_ticket_depends_on(context, ticket_id, dep_id):
     """Add dependency to ticket."""

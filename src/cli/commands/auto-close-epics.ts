@@ -10,7 +10,7 @@ import { ExitCode } from "../exit-codes.js";
 const NOTHING_TO_CLOSE = "No epics to auto-close";
 
 /**
- * `auto-close-epics`: close every epic whose dependencies are all closed.
+ * `auto-close-epics`: close every epic whose deps and descendants are all done.
  *
  * WHY it is a command and never a side effect of `close`: closing an epic is a statement
  * about a body of work being finished, and the owner's rule is that the tool makes it only

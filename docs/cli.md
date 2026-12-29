@@ -493,15 +493,17 @@ tool treats it differently in two places:
 - **`ready` never lists an epic.** It lists work you can pick up, and an epic is not that.
   `blocked` still lists one whose dependencies are not all closed, so an epic in flight
   stays visible with the ids that are still holding it up.
-- **`auto-close-epics` closes every epic whose dependencies are ALL closed**, printing one
+- **`auto-close-epics` closes every epic whose tracked work is done**: all its dependencies
+  and all its descendants (tickets with it as `parent`, their children, and so on). It prints one
   `Updated <id> -> closed` line per epic (or `No epics to auto-close`). Nothing closes an
-  epic implicitly — `close <id>` on the last dependency does NOT cascade — so the statement
-  "this body of work is finished" is only ever made when you ask for it.
+  epic implicitly — `close <id>` on the last dependency or child does NOT cascade — so the
+  statement "this body of work is finished" is only ever made when you ask for it.
 
-An epic with **no** dependencies is never auto-closed: it tracks nothing, so nothing about
-it is finished. One run settles nested epics too — an epic that depends only on other epics
-the same run closes is closed by that run — so running the command twice in a row closes
-nothing the second time. Undo one with `reopen <id>`.
+"Done" is `closed` or one of `done_statuses`: a `punted` or dropped dependency or descendant keeps
+the epic open. An epic with **no** dependencies and **no** children is never auto-closed: it tracks
+nothing. One run settles nested epics too — an epic that waits only on other epics the same run
+closes is closed by that run — so running the command twice in a row closes nothing the second
+time. Undo one with `reopen <id>`.
 
 `type` is otherwise free text (`bug`/`feature`/`task`/`epic`/`chore` by convention) and is
 not validated; `epic` is the only value that changes behavior.

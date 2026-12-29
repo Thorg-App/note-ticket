@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- `auto-close-epics` (library: `autoCloseEpics`, `DepGraph.completedEpics`) also waits for an epic's descendants by `parent`, at any depth. An epic with children and no deps now closes when all descendants are done.
+
 ### Added
 - Store rule `known_statuses_only_for_tags` (default none): a ticket with a listed tag takes only the built-in and configured statuses. `status` refuses another one and points to `queue`, `promote` skips the ticket, `ticket sync` warns about a ticket that already has one. Library: `UnknownStatusRefusedError`, `TicketStoreRules.knownStatuses`, `unknownStatusTag`.
 

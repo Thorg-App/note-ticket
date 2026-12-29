@@ -147,11 +147,12 @@ export class DepGraph {
     }
 
     /**
-     * Open/in_progress epics whose every dependency is closed — the epics whose tracked work
-     * is over, and exactly what `auto-close-epics` / `TicketManager.autoCloseEpics` close.
+     * Open/in_progress epics whose tracked work is over: every dependency and every descendant
+     * (by `parent`, at any depth) is done. Exactly what `auto-close-epics` /
+     * `TicketManager.autoCloseEpics` close.
      *
-     * An epic with NO dependencies is NOT included: it tracks nothing, so "all its work is
-     * done" says nothing about it, and closing a freshly created epic the moment it is
+     * An epic with NO dependencies and NO children is NOT included: it tracks nothing, so "all its
+     * work is done" says nothing about it, and closing a freshly created epic the moment it is
      * mentioned would be the opposite of what the field is for.
      *
      * Same-leader done statuses do NOT count: the work is not finished for the whole store yet.
@@ -159,7 +160,7 @@ export class DepGraph {
      */
     completedEpics(): readonly Ticket[] {
         return this.activeTickets()
-            .filter((ticket) => ticket.isEpic && ticket.deps.length > 0 && this.hasEveryDepDone(ticket))
+            .filter((ticket) => ticket.isEpic && this.isTrackedWorkDone(ticket))
             .sort(TicketOrder.byPriorityThenId);
     }
 
@@ -219,11 +220,27 @@ export class DepGraph {
         return this.doneStatuses.countsAsClosed(ticket.status);
     }
 
-    private hasEveryDepDone(ticket: Ticket): boolean {
-        return ticket.deps.every((id) => {
-            const dependency = this.byId.get(id);
-            return dependency !== undefined && this.doneStatuses.unlocksDependents(dependency.status);
-        });
+    private isTrackedWorkDone(epic: Ticket): boolean {
+        const tracked = [...epic.deps.map((id) => this.byId.get(id)), ...this.descendants(epic.id)];
+        return (
+            tracked.length > 0 &&
+            tracked.every((ticket) => ticket !== undefined && this.doneStatuses.unlocksDependents(ticket.status))
+        );
+    }
+
+    /** Children, their children, and so on. Never `id` itself, so a `parent` loop ends. */
+    private descendants(id: string): readonly Ticket[] {
+        const seen = new Set([id]);
+        const found: Ticket[] = [];
+        const pending = [id];
+        for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+            for (const child of this.children(next).filter((ticket) => !seen.has(ticket.id))) {
+                seen.add(child.id);
+                found.push(child);
+                pending.push(child.id);
+            }
+        }
+        return found;
     }
 
     private activeTickets(): Ticket[] {

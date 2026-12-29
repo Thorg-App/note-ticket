@@ -214,7 +214,7 @@ describe("DepGraph.completedEpics", () => {
         assert.deepEqual(idsOf(graphOf([{ id: "e", type: "epic", deps: ["ghost"] }]).completedEpics()), []);
     });
 
-    it("excludes an epic with no deps, which tracks nothing", () => {
+    it("excludes an epic with no deps and no children, which tracks nothing", () => {
         assert.deepEqual(idsOf(graphOf([{ id: "e", type: "epic" }]).completedEpics()), []);
     });
 
@@ -279,6 +279,39 @@ describe("DepGraph.completedEpics", () => {
             { id: "a", status: "closed" },
         ]);
         assert.deepEqual(idsOf(graph.completedEpics()), ["e"]);
+    });
+});
+
+describe("DepGraph.completedEpics with children", () => {
+    const completed = (...specs: Parameters<typeof graphOf>[0]) => idsOf(graphOf(specs).completedEpics());
+    const EPIC = { id: "e", type: "epic" };
+
+    it("includes an epic with no deps whose children are all closed", () => {
+        assert.deepEqual(completed(EPIC, { id: "c", parent: "e", status: "closed" }), ["e"]);
+    });
+
+    it("excludes an epic with an open child", () => {
+        assert.deepEqual(completed(EPIC, { id: "c", parent: "e" }), []);
+    });
+
+    it("excludes an epic with an open grandchild under a closed child", () => {
+        const child = { id: "c", parent: "e", status: "closed" };
+        assert.deepEqual(completed(EPIC, child, { id: "g", parent: "c" }), []);
+    });
+
+    it("excludes an epic with closed deps and an open child", () => {
+        const epic = { ...EPIC, deps: ["a"] };
+        assert.deepEqual(completed(epic, { id: "a", status: "closed" }, { id: "c", parent: "e" }), []);
+    });
+
+    it("excludes an epic with closed children and an open dep", () => {
+        const epic = { ...EPIC, deps: ["a"] };
+        assert.deepEqual(completed(epic, { id: "a" }, { id: "c", parent: "e", status: "closed" }), []);
+    });
+
+    it("ends on a parent loop", () => {
+        const epic = { ...EPIC, parent: "c" };
+        assert.deepEqual(completed(epic, { id: "c", parent: "e", status: "closed" }), ["e"]);
     });
 });
 

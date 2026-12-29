@@ -76,6 +76,34 @@ Feature: Epics
     Then the command should succeed
     And ticket "epic-0002" should have field "status" with value "open"
 
+  Scenario: Auto-close closes an epic whose children are all closed
+    Given a ticket exists with ID "epic-0002" and title "Epic with children"
+    And ticket "epic-0002" has type "epic"
+    And ticket "task-0001" has parent "epic-0002"
+    And ticket "task-0001" has status "closed"
+    When I run "ticket auto-close-epics"
+    Then the command should succeed
+    And ticket "epic-0002" should have field "status" with value "closed"
+
+  Scenario: Auto-close leaves an epic with an open grandchild alone
+    Given a ticket exists with ID "task-0002" and title "A grandchild"
+    And ticket "task-0001" has parent "epic-0001"
+    And ticket "task-0002" has parent "task-0001"
+    And ticket "task-0001" has status "closed"
+    When I run "ticket auto-close-epics"
+    Then the command should succeed
+    And ticket "epic-0001" should have field "status" with value "open"
+
+  # One run settles the tree from the bottom up.
+  Scenario: Auto-close closes a child epic and then its parent epic
+    Given a ticket exists with ID "epic-0002" and title "Parent epic"
+    And ticket "epic-0002" has type "epic"
+    And ticket "epic-0001" has parent "epic-0002"
+    And ticket "task-0001" has status "closed"
+    When I run "ticket auto-close-epics"
+    Then the command should succeed
+    And ticket "epic-0002" should have field "status" with value "closed"
+
   # Punting is a deliberate deferral; auto-close must not undo it.
   Scenario: Auto-close leaves a punted epic alone
     Given ticket "task-0001" has status "closed"
