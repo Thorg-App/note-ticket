@@ -43,8 +43,8 @@ describe("CounterTicketIdSource.next on success", () => {
         assert.deepEqual(JSON.parse(outcome.http.requests[0]?.jsonBody ?? ""), { name: "ticket" });
     });
 
-    it("bounds the request with a short timeout", () => {
-        assert.equal((outcome.http.requests[0]?.timeoutMs ?? Infinity) <= 5000, true);
+    it("gives the request 8 s", () => {
+        assert.equal(outcome.http.requests[0]?.timeoutMs, 8000);
     });
 });
 

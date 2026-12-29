@@ -28,7 +28,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `id.ts` — `TicketId.generate()`, `IdResolver` (digits alone = exactly `tid_<digits>_e`; else exact beats partial; ambiguity is an error)
 - `ticket-id-counter.ts` — `CounterTicketIdSource`: `create`'s id rule (counter `tid_<N>_e`, else random `TicketId.generate()` + a warning callback; `TICKET_ID_COUNTER_URL`). CLI and library default. Tests MUST NOT reach the real counter: the Makefile, `npm test` and the BDD harness set the variable empty
 - `ticket-commit.ts` — `TicketCommit.after()`: `commit_ticket_changes` as a result value; shared by the CLI (`ticket-change-commit.ts` adds warnings and exit code) and library hosts
-- `sync-http-post.ts` — `HttpPost` seam + `ChildProcessHttpPost`: a blocking POST via a `spawnSync`'d node child, because the CLI entrypoint and `TicketManager.create` are synchronous
+- `sync-http-post.ts` — `HttpPost` seam + `CurlHttpPost`: a blocking POST via one `spawnSync`'d `curl` (no fallback, no retry), because the CLI entrypoint and `TicketManager.create` are synchronous
 - `ticket-file-error.ts` — `CorruptTicketFileError` and its two cases: `MissingTicketIdError` (a block that parsed, no `id`) and `MissingFrontmatterBlockError` (no block at all — and CRLF, which is unsupported and named as the cause instead of the `id`)
 - `file-system-error.ts` — `FileSystemError.guarding(operation, path, body)`: the ONE place an OS-level failure (EACCES, EROFS, ENOSPC, …) becomes a one-line message naming the path the USER knows, not `save`'s scratch file. Anything without an errno is rethrown so a defect keeps its stack trace. Every `node:fs` call in `ticket-store.ts` goes through it
 - `custom-ticket-status.ts` — `CustomTicketStatus` (user-named status like `p2`) + `CustomTicketStatusParser` (the ONE validation rule). No behavior of its own: `DepGraph` treats only `open`/`in_progress` as active, and a custom status blocks unless `done_statuses` (or, same leader, `done_statuses_for_same_leader`) lists it
@@ -79,7 +79,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 
 Data model: Filenames are title-based (e.g., `my-note.md`). The `id` field in frontmatter is the stable identifier. `title` is stored in frontmatter (double-quoted). No `# heading` for title in body.
 
-Dependencies at runtime: **node**, **git** (repo-root resolution, unless a config chooses the store; 2.38 for `sync`), plus bash/coreutils/`find` for the launcher. **npm** only when the launcher has to build. **jq** only for `query <jq-filter>`.
+Dependencies at runtime: **node**, **git** (repo-root resolution, unless a config chooses the store; 2.38 for `sync`), plus bash/coreutils/`find` for the launcher. **npm** only when the launcher has to build. **jq** only for `query <jq-filter>`. **curl** only for counter ids in `create` (missing: random id + warning).
 
 ## Library API (npm)
 

@@ -41,7 +41,8 @@ npm is the only place this package is published; there is no Homebrew, AUR or ot
 distro package.
 
 The CLI needs **node** and **git** at runtime (plus a POSIX shell for the launcher); **jq** only
-for `ticket query <jq-filter>`. Details, and what needs npm when, are in
+for `ticket query <jq-filter>`; **curl** for short ids from `ticket create` (without it: random ids
+and a warning). Details, and what needs npm when, are in
 [docs/cli.md](docs/cli.md#requirements).
 
 ## Documentation

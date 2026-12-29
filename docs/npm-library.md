@@ -76,7 +76,7 @@ inputs still. Every omitted field is the real thing:
 | Field | Default |
 |---|---|
 | `clock?: Clock` | `SystemClock` — the source of `created_iso` / `status_updated_iso` / `closed_iso`. |
-| `newTicketId?: () => string` | The CLI's rule ([cli.md](cli.md#how-create-makes-a-new-id)): claim `tid_<N>_e` from the shared id counter (`TICKET_ID_COUNTER_URL`, read when the manager is built; empty turns it off). On any counter failure `create` still succeeds with a random `tid_` id and raises `process.emitWarning(message, TICKET_ID_COUNTER_WARNING_TYPE)` (stderr by default; route it with `process.on("warning")`). **`create` BLOCKS the event loop while it claims: up to ~3 s (the request timeout) plus child-process startup.** Pass `() => TicketId.generate()` for random ids with no network, or set `TICKET_ID_COUNTER_URL=` in tests. |
+| `newTicketId?: () => string` | The CLI's rule ([cli.md](cli.md#how-create-makes-a-new-id)): claim `tid_<N>_e` from the shared id counter (`TICKET_ID_COUNTER_URL`, read when the manager is built; empty turns it off). On any counter failure `create` still succeeds with a random `tid_` id and raises `process.emitWarning(message, TICKET_ID_COUNTER_WARNING_TYPE)` (stderr by default; route it with `process.on("warning")`). **`create` BLOCKS the event loop while it claims: up to 8 s (the request timeout), 9 s at most.** The claim runs the `curl` on PATH; without `curl`, every id is random, with that warning. Pass `() => TicketId.generate()` for random ids with no network, or set `TICKET_ID_COUNTER_URL=` in tests. |
 | `defaultAssignee?: () => string` | `git config user.name`, or `""` (which omits the line). |
 
 ```typescript
@@ -161,13 +161,13 @@ console.log(ticket.id, ticket.path);
 ```typescript
 const rules = TicketStoreRules.forStoreRoot(storeRoot);
 const missing = rules.missingOnCreate(tags, new Map([["leader", leader]]));   // refuse when not undefined
-const id = await CounterTicketIdSource.nextAsync(process.env, post, warn);    // no blocking, no child process
+const id = await CounterTicketIdSource.nextAsync(process.env, post, warn);    // no blocking, no curl
 const manager = FileTicketManager.forDirectory(ticketsDir, { newTicketId: () => id });
 TicketCommit.after(rules, manager.create(input), "create", { lockRetryMs: 2000 }); // commit_ticket_changes
 ```
 
-`post` is an `AsyncHttpPost`; use `nextAsync` inside Electron hosts such as Obsidian, where the default
-id source would start a second app. `TicketCommit.after` blocks while git runs and never throws git's
+`post` is an `AsyncHttpPost`; use `nextAsync` in a host that must not block, such as an Obsidian
+plugin, or that has no `curl`. `TicketCommit.after` blocks while git runs and never throws git's
 failure: read its `kind`.
 
 ### Status

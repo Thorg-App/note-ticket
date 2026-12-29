@@ -4,11 +4,13 @@
  *
  * WHY blocking: the CLI entrypoint must stay synchronous (see the broken-pipe note at the end
  * of `src/cli/main.ts`) and `TicketManager.create` returns a `Ticket`, not a `Promise`. Node has
- * no synchronous HTTP client, so the request runs in a child node process that `spawnSync`
- * waits for.
+ * no synchronous HTTP client, so `spawnSync` waits for a `curl` process. WHY curl and not a node
+ * child: it starts several times faster, and `process.execPath` is not node inside an Electron host.
  */
 
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+
+import { LINE_SEPARATOR } from "./text.js";
 
 /** What came back: an HTTP response of any status, or why there was none. */
 export type HttpPostResult =
@@ -20,62 +22,77 @@ export interface HttpPost {
     post(url: string, jsonBody: string, timeoutMs: number): HttpPostResult;
 }
 
-/** Child startup and teardown on top of the request's own timeout, before the child is killed. */
-const CHILD_PROCESS_MARGIN_MS = 1000;
+/** curl's startup and teardown on top of the request's own timeout, before it is killed. */
+const PROCESS_MARGIN_MS = 1000;
+const MS_PER_SECOND = 1000;
 
-/**
- * Runs in the child. Prints ONE JSON document: `{"status","body"}` or `{"error"}`.
- * argv after `-e <script>`: url, body, timeout in ms.
- */
-const CHILD_SCRIPT = `
-const [url, body, timeoutMs] = process.argv.slice(1);
-let output;
-try {
-    const response = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body,
-        signal: AbortSignal.timeout(Number(timeoutMs)),
-    });
-    output = { status: response.status, body: await response.text() };
-} catch (error) {
-    output = { error: String(error?.cause?.code ?? error?.cause?.message ?? error?.message ?? error) };
-}
-// WHY exit explicitly: an aborted connect can keep a socket, and so the process, alive past
-// the timeout, and spawnSync waits for the EXIT. WHY in the callback: on macOS a pipe write is
-// asynchronous, so exiting right after write() could cut the output short.
-process.stdout.write(JSON.stringify(output), () => process.exit(0));
-`;
-
-export class ChildProcessHttpPost implements HttpPost {
+/** Runs the `curl` on PATH once. Follows no redirect. */
+export class CurlHttpPost implements HttpPost {
     post(url: string, jsonBody: string, timeoutMs: number): HttpPostResult {
-        const child = spawnSync(
-            process.execPath,
-            ["--input-type=module", "-e", CHILD_SCRIPT, url, jsonBody, String(timeoutMs)],
-            {
-                encoding: "utf8",
-                timeout: timeoutMs + CHILD_PROCESS_MARGIN_MS,
-                stdio: ["ignore", "pipe", "pipe"],
-                // WHY: inside an Electron host (e.g. an editor extension using the library)
-                // `process.execPath` is the Electron binary, which runs as plain node only with this.
-                env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-            },
-        );
-        if (child.error !== undefined) {
-            return { kind: "failed", reason: child.error.message };
+        const processTimeoutMs = timeoutMs + PROCESS_MARGIN_MS;
+        const curl = spawnSync("curl", CurlHttpPost.argumentsFor(url, jsonBody, timeoutMs), {
+            encoding: "utf8",
+            timeout: processTimeoutMs,
+            killSignal: "SIGKILL",
+            stdio: ["ignore", "pipe", "pipe"],
+        });
+        if (curl.error !== undefined) {
+            return { kind: "failed", reason: CurlHttpPost.spawnFailureReason(curl.error, processTimeoutMs) };
         }
-        return ChildProcessHttpPost.parsedChildOutput(child.stdout);
+        if (curl.status !== 0) {
+            return { kind: "failed", reason: CurlHttpPost.exitFailureReason(curl) };
+        }
+        return CurlHttpPost.parsedResponse(curl.stdout);
     }
 
-    private static parsedChildOutput(stdout: string): HttpPostResult {
-        try {
-            const output = JSON.parse(stdout) as { status?: unknown; body?: unknown; error?: unknown };
-            if (typeof output.status === "number" && typeof output.body === "string") {
-                return { kind: "response", status: output.status, body: output.body };
-            }
-            return { kind: "failed", reason: String(output.error) };
-        } catch {
-            return { kind: "failed", reason: "request process gave no result" };
+    private static argumentsFor(url: string, jsonBody: string, timeoutMs: number): string[] {
+        return [
+            // Ignores the user's ~/.curlrc. curl honors it only as the FIRST argument.
+            "-q",
+            "--silent",
+            "--show-error",
+            // Takes the URL literally: no `[1-3]` or `{a,b}` expansion.
+            "--globoff",
+            "--max-time",
+            String(timeoutMs / MS_PER_SECOND),
+            "--header",
+            "content-type: application/json",
+            "--data-raw",
+            jsonBody,
+            // The status goes on a last line of its own, after the body.
+            "--write-out",
+            "\\n%{http_code}",
+            "--url",
+            url,
+        ];
+    }
+
+    private static parsedResponse(stdout: string): HttpPostResult {
+        const statusLineStart = stdout.lastIndexOf(LINE_SEPARATOR);
+        return {
+            kind: "response",
+            status: Number(stdout.slice(statusLineStart + LINE_SEPARATOR.length)),
+            body: stdout.slice(0, statusLineStart),
+        };
+    }
+
+    private static spawnFailureReason(error: NodeJS.ErrnoException, processTimeoutMs: number): string {
+        switch (error.code) {
+            case "ENOENT":
+                return "curl not found on PATH; install curl";
+            case "ETIMEDOUT":
+                return `curl did not finish within ${processTimeoutMs} ms and was killed`;
+            default:
+                return error.message;
         }
+    }
+
+    /** The first line only: a TLS failure adds lines of generic advice, and the warning is one line. */
+    private static exitFailureReason(curl: SpawnSyncReturns<string>): string {
+        const [message = ""] = curl.stderr.trim().split(LINE_SEPARATOR);
+        if (message !== "") {
+            return message;
+        }
+        return curl.signal === null ? `curl failed with exit code ${curl.status}` : `curl was killed by ${curl.signal}`;
     }
 }

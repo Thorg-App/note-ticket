@@ -6,7 +6,7 @@
  */
 
 import { TicketId } from "./id.js";
-import { ChildProcessHttpPost, type HttpPost, type HttpPostResult } from "./sync-http-post.js";
+import { CurlHttpPost, type HttpPost, type HttpPostResult } from "./sync-http-post.js";
 
 export const DEFAULT_TICKET_ID_COUNTER_URL = "https://ttnocora2hjxkfr3kce7m4bisq0cjgzm.lambda-url.us-east-1.on.aws/";
 /** Overrides the counter URL; set to the empty string to turn the counter off (random ids, no warning). */
@@ -14,10 +14,11 @@ export const TICKET_ID_COUNTER_URL_ENV = "TICKET_ID_COUNTER_URL";
 const TICKET_ID_COUNTER_NAME = "ticket";
 const CLAIM_REQUEST_BODY = JSON.stringify({ name: TICKET_ID_COUNTER_NAME });
 /**
- * Short, so `create` never hangs on a slow or unreachable counter. The whole claim can take
- * slightly longer: `ChildProcessHttpPost` adds its child-process margin before killing.
+ * Above 5 s: a dead first DNS server delays each lookup by the resolver's 5 s before the next is asked.
+ * Still bounded, so `create` never hangs on a slow or unreachable counter. The whole claim can take
+ * slightly longer: `CurlHttpPost` adds its process margin before killing.
  */
-const TICKET_ID_COUNTER_TIMEOUT_MS = 3000;
+const TICKET_ID_COUNTER_TIMEOUT_MS = 8000;
 const HTTP_OK = 200;
 
 /** Receives the one-line notice (no `Warning:` prefix) that a random id replaced a counter id. */
@@ -44,14 +45,13 @@ export class CounterTicketIdSource {
         if (url === "") {
             return () => TicketId.generate();
         }
-        const source = new CounterTicketIdSource(url, new ChildProcessHttpPost(), warn);
+        const source = new CounterTicketIdSource(url, new CurlHttpPost(), warn);
         return () => source.next();
     }
 
     /**
-     * `forEnvironment(...)()` over a caller's own asynchronous POST. For a host that must not block,
-     * or that cannot run the child process: Obsidian's binary ignores `ELECTRON_RUN_AS_NODE`, so
-     * `ChildProcessHttpPost` would start a second Obsidian there.
+     * `forEnvironment(...)()` over a caller's own asynchronous POST. For a host that must not block
+     * (e.g. an Obsidian plugin), or that has no `curl`.
      *
      * @param post MUST settle within its `timeoutMs`; a rejection counts as a failed claim.
      */

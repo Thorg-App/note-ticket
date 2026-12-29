@@ -11,7 +11,8 @@ For the library API, see [npm-library.md](npm-library.md).
 
 The CLI is TypeScript running on **Node.js**; `ticket` itself is a small bash launcher for it.
 You need **node**, **git** and a POSIX shell environment (`bash`, `readlink`, `find`). **jq** is
-needed only for `ticket query <jq-filter>`.
+needed only for `ticket query <jq-filter>`. `ticket create` uses **curl** to get
+[a short id](#how-create-makes-a-new-id); without it, the ticket gets a random id and a warning.
 
 From a git checkout, the launcher builds its own bundle (`dist/ticket.mjs`) on the first run and
 again whenever `src/` changes — so a `git pull` needs no build step. That first build needs
@@ -370,8 +371,8 @@ Surrounding whitespace is trimmed. An **empty** id matches nothing, so
 
 - **`tid_<N>_e`** (default): `create` claims the next number `N` from a shared counter
   service, so ids are short and unique across every repo that uses it.
-- **`tid_<14 random [a-z0-9]>_e`** when the counter is off or fails (network error, a 3-second
-  timeout, a non-200 answer, a malformed answer). The random part always holds at least one
+- **`tid_<14 random [a-z0-9]>_e`** when the counter is off or fails (`curl` not installed, network error,
+  an 8-second timeout, a non-200 answer, a malformed answer). The random part always holds at least one
   letter, so it never equals a counter id. On failure `create` prints one `Warning: ticket id
   counter unavailable [...]` line on stderr; stdout is the usual JSON line, and the ticket is
   created either way.

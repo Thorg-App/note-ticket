@@ -224,6 +224,14 @@ Feature: Ticket Creation
     And the created ticket id should be a random tid_ id
     And stderr should contain "ticket id counter unavailable [HTTP 500]"
 
+  Scenario: Missing curl falls back to a random id with a warning that names curl
+    Given the ticket id counter hands out 42
+    When I run "ticket create 'No curl'" with curl missing from PATH
+    Then the command should succeed
+    And the created ticket id should be a random tid_ id
+    And stderr should contain "ticket id counter unavailable [curl not found on PATH"
+    And the ticket id counter should have been asked 0 times
+
   Scenario: created_from_dir is . when created at the repo root
     When I run "ticket create 'At root'"
     Then the command should succeed
