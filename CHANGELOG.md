@@ -7,6 +7,8 @@
 - `create` (library: the default `newTicketId`) claims its counter id with `curl` instead of a node child process, so counter ids now need `curl` on PATH. Without it, `create` still succeeds with a random id and a warning that names curl. The request timeout is 8 s (was 3 s), so that a claim survives a dead first DNS server, also for `CounterTicketIdSource.nextAsync`. The claim follows no redirects and honors curl's proxy variables (e.g. `https_proxy`).
 
 ### Added
+- `show` can print only a part of a ticket: `--brief` (set fields, blockers, section sizes, last note), `--section NAME`, `--notes [N|all]`, `--fields a,b`. What is left out is named. It takes several ids, and names these options on stderr for a ticket of 8,000 characters or more.
+- `ticket find <regex>`: the tickets with a matching line, closed ones too, one row each. `ticket path <id>...`: a ticket's file path.
 - Store rule `known_statuses_only_for_tags` (default none): a ticket with a listed tag takes only the built-in and configured statuses. `status` refuses another one and points to `queue`, `promote` skips the ticket, `ticket sync` warns about a ticket that already has one. Library: `UnknownStatusRefusedError`, `TicketStoreRules.knownStatuses`, `unknownStatusTag`.
 
 ## [0.3.0] - 2026-12-27

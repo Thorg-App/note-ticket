@@ -602,7 +602,29 @@ the `parent:` line — followed by the sections `## Replaced by`, `## Blockers` 
 closed), `## Blocking` (non-closed tickets that depend on this one), `## Children`
 (tickets whose `parent` is this one), `## Linked` and `## Replaces`, each omitted when empty. The two
 replacement sections also list a relation that only the other file has. Output goes
-through `$TICKET_PAGER` (else `$PAGER`) only when stdout is a terminal.
+through `$TICKET_PAGER` (else `$PAGER`) only when stdout is a terminal. Several ids print one after the other.
+From 8,000 characters on, one line on stderr names the options below.
+
+To print only a part of each ticket:
+
+| Option | Prints |
+|---|---|
+| `--brief` | The frontmatter fields that are set, `Replaced by`, `Blockers`, the last note |
+| `--section NAME` | The section(s) `## NAME`; case is ignored, the start of the heading is enough. Repeatable. `(top)`: the text above the first heading |
+| `--notes [N\|all]` | The last N notes, default 3 |
+| `--fields a,b` | One line: `<id> a=[<value>] b=[]`. Not together with the others |
+
+The first three combine. A last line, `Not shown`, names each section left out with its size in characters, and counts
+the notes (and, with `--brief`, the relations) left out. A section the ticket does not have, or a field no ticket has,
+is an error that lists those there are; nothing is printed then. A `## ` heading below `## Notes` is a section, not
+part of a note.
+
+`find <regex>` prints one row per ticket, closed ones too, with a line (frontmatter included) that matches the
+JavaScript regex, case ignored: `<id> [<status>] - <title>  | <matching lines>x: <first of them, shortened>`. Tickets
+with a match in the title come first, then those with the most matching lines. It takes the filters of `ls` and
+`--limit=N` (default 20); a last line says how many more there are. No match: a line that says so, exit 0.
+
+`path <id>...` prints the absolute path of each ticket's file, one per line.
 
 `add-note <id> [note text]` appends a timestamped note to the end of the ticket file, under a
 `## Notes` heading it adds only if the file has none. With no note text it reads the note from

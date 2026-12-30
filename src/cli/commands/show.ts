@@ -1,15 +1,18 @@
 import { DepGraph } from "../../core/dep-graph.js";
 import { TicketReplacements } from "../../core/ticket-replacements.js";
 import { TicketStoreRules } from "../../core/ticket-store-rules.js";
-import type { Ticket } from "../../core/ticket.js";
+import { type Ticket, TicketField } from "../../core/ticket.js";
 import type { TicketStore } from "../../core/ticket-store.js";
-import { UsageError } from "../cli-error.js";
+import { CliError } from "../cli-error.js";
 import { Pager } from "../pager.js";
+import { ShowOptions } from "../show-options.js";
 import { TicketLookup } from "../ticket-lookup.js";
+import { type RelationRows, TicketPartsView } from "../ticket-parts-view.js";
 import { TicketRow } from "../ticket-row.js";
 import { LINE_SEPARATOR } from "../../core/text.js";
 
-const USAGE = "Usage: ticket show <id>";
+/** From this size on, a whole-file `show` says on stderr how to print less. */
+const LONG_TICKET_CHARACTERS = 8000;
 
 const FRONTMATTER_FENCE = "---";
 /** `parent: <id>` inside the frontmatter — the only line `show` rewrites. */
@@ -18,7 +21,8 @@ const PARENT_TITLE_MARKER = "  # ";
 const SECTION_BULLET = "- ";
 
 /**
- * `show <id>`: the ticket file as it is on disk, plus the relationships that are not in it.
+ * `show <id>...`: the ticket file as it is on disk, plus the relationships that are not in it.
+ * With `--brief`, `--section`, `--notes` (`TicketPartsView`) or `--fields`: only that part.
  *
  * The file is echoed LINE BY LINE rather than parsed and re-serialised, so whatever the
  * author wrote survives verbatim; only the `parent:` line is annotated with the parent's
@@ -27,15 +31,54 @@ const SECTION_BULLET = "- ";
  */
 export class ShowCommand {
     static run(store: TicketStore, args: readonly string[]): number {
-        if (args.length === 0) {
-            throw new UsageError([USAGE]);
-        }
+        const options = ShowOptions.parse(args);
         const tickets = store.loadAll();
-        const target = TicketLookup.byId(tickets, args[0] as string);
-        const doneStatuses = TicketStoreRules.forStoreRoot(store.storeRoot).doneStatuses;
-        return Pager.write(
-            ShowCommand.render(target, DepGraph.build(tickets, doneStatuses), TicketReplacements.among(tickets)),
+        const targets = TicketLookup.distinctByIds(tickets, options.ids);
+        const rules = TicketStoreRules.forStoreRoot(store.storeRoot);
+        if (options.fields.length > 0) {
+            ShowCommand.refuseUnknownFields(options.fields, tickets, rules.declaredFieldNames);
+            return Pager.write(targets.map((target) => ShowCommand.fieldsLine(target, options.fields)).join(""));
+        }
+        const graph = DepGraph.build(tickets, rules.doneStatuses);
+        const replacements = TicketReplacements.among(tickets);
+        const outputs = targets.map((target) =>
+            options.isWholeFile
+                ? ShowCommand.render(target, graph, replacements)
+                : TicketPartsView.render(target, ShowCommand.relationRows(target, graph, replacements), options),
         );
+        const text = outputs.join(LINE_SEPARATOR);
+        if (options.isWholeFile && text.length >= LONG_TICKET_CHARACTERS) {
+            process.stderr.write(
+                `Long ticket (${text.length} characters). Only a part: show <id> --brief | --section NAME | --notes [N]\n`,
+            );
+        }
+        return Pager.write(text);
+    }
+
+    /** `<id> <field>=[<value>] …`; a field the ticket does not have reads `=[]`. */
+    private static fieldsLine(target: Ticket, fields: readonly string[]): string {
+        const values = fields.map((field) => {
+            const value = target.textField(field);
+            return `${field}=${value.startsWith("[") && value.endsWith("]") ? value : `[${value}]`}`;
+        });
+        return `${target.id} ${values.join(" ")}${LINE_SEPARATOR}`;
+    }
+
+    /** A name that no ticket has is a typo; printed as empty it would read as "not set". */
+    private static refuseUnknownFields(
+        fields: readonly string[],
+        tickets: readonly Ticket[],
+        declaredFieldNames: readonly string[],
+    ): void {
+        const known = new Set([
+            ...declaredFieldNames,
+            ...Object.values(TicketField),
+            ...tickets.flatMap((ticket) => ticket.frontmatter.entries().map((entry) => entry.key)),
+        ]);
+        const unknown = fields.filter((field) => !known.has(field));
+        if (unknown.length > 0) {
+            throw new CliError(`no ticket has the field '${unknown.join("', '")}'. Fields: ${[...known].sort().join(", ")}`);
+        }
     }
 
     /** The whole output for one ticket: its file, then the computed sections. */
@@ -95,27 +138,33 @@ export class ShowCommand {
      * `docs-internal/migration-to-ts-high-level.md` (divergence #8).
      */
     private static sections(target: Ticket, graph: DepGraph, replacements: TicketReplacements): string {
+        return [...ShowCommand.relationRows(target, graph, replacements)]
+            .map(([heading, rows]) => TicketRow.text(["", `## ${heading}`, "", ...rows]))
+            .join("");
+    }
+
+    /** Heading -> `- <id> [<status>] <title>` rows, in print order, without the empty ones. */
+    private static relationRows(target: Ticket, graph: DepGraph, replacements: TicketReplacements): RelationRows {
         const targetId = target.id;
-        return [
-            ShowCommand.section("Replaced by", replacements.replacersOf(targetId), graph),
-            ShowCommand.section("Blockers", graph.blockerIdsOf(targetId), graph),
-            ShowCommand.section("Blocking", ShowCommand.idsOf(graph.activeDependents(targetId)), graph),
-            ShowCommand.section("Children", ShowCommand.idsOf(graph.children(targetId)), graph),
-            ShowCommand.section("Linked", target.links, graph),
-            ShowCommand.section("Replaces", replacements.replacedIdsOf(targetId), graph),
-        ].join("");
+        const relations: readonly (readonly [string, readonly string[]])[] = [
+            ["Replaced by", replacements.replacersOf(targetId)],
+            ["Blockers", graph.blockerIdsOf(targetId)],
+            ["Blocking", ShowCommand.idsOf(graph.activeDependents(targetId))],
+            ["Children", ShowCommand.idsOf(graph.children(targetId))],
+            ["Linked", target.links],
+            ["Replaces", replacements.replacedIdsOf(targetId)],
+        ];
+        return new Map(
+            relations
+                .filter(([, ids]) => ids.length > 0)
+                .map(([heading, ids]) => [
+                    heading,
+                    ids.map((id) => `${SECTION_BULLET}${TicketRow.identified(id, graph.get(id))}`),
+                ]),
+        );
     }
 
     private static idsOf(tickets: readonly Ticket[]): readonly string[] {
         return tickets.map((ticket) => ticket.id);
-    }
-
-    /** `\n## <heading>\n\n` and one `- <id> [<status>] <title>` row per id. */
-    private static section(heading: string, ids: readonly string[], graph: DepGraph): string {
-        if (ids.length === 0) {
-            return "";
-        }
-        const rows = ids.map((id) => `${SECTION_BULLET}${TicketRow.identified(id, graph.get(id))}`);
-        return TicketRow.text(["", `## ${heading}`, "", ...rows]);
     }
 }

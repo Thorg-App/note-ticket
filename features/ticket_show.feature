@@ -86,3 +86,38 @@ Feature: Ticket Show
     When I run "ticket show w-001"
     Then the command should succeed
     And the output should contain "id: show-001"
+
+  Scenario: Show prints only the fields asked for, one line per ticket
+    Given a ticket exists with ID "show-001" and title "First"
+    And a ticket exists with ID "show-002" and title "Second"
+    When I run "ticket show show-001 show-002 --fields status,assignee"
+    Then the command should succeed
+    And the output line count should be 2
+    And the output line 1 should contain "show-001 status=[open] assignee=["
+
+  Scenario: Show refuses a field that no ticket has
+    Given a ticket exists with ID "show-001" and title "First"
+    When I run "ticket show show-001 --fields statsu"
+    Then the command should fail
+    And the output should contain "no ticket has the field 'statsu'"
+
+  Scenario: Show prints the brief form of a ticket
+    Given a ticket exists with ID "show-001" and title "First"
+    When I run "ticket show show-001 --brief"
+    Then the command should succeed
+    And the output should contain "status: open"
+    And the output should not contain "links: []"
+
+  Scenario: Find lists the tickets with a matching line
+    Given a ticket exists with ID "show-001" and title "Low bridge"
+    And a ticket exists with ID "show-002" and title "Other"
+    When I run "ticket find 'low.*BRIDGE'"
+    Then the command should succeed
+    And the output should contain "show-001 [open] - Low bridge"
+    And the output should not contain "show-002"
+
+  Scenario: Path prints the ticket's file
+    Given a ticket exists with ID "show-001" and title "Low bridge"
+    When I run "ticket path show-001"
+    Then the command should succeed
+    And the output should contain "_tickets/"

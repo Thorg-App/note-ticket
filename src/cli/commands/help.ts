@@ -65,7 +65,14 @@ Usage: ${cmd} <command> [args]
     --replaces <id>[,<id>...]
                             Old tickets the new one replaces (upgrade, redo, revert)
     --leader NAME           Who leads the ticket. set <id> leader [NAME] changes it (no NAME removes it)
-  show <id>                 Print the file, then its Replaced by/Blockers/Blocking/Children/Linked/Replaces
+  show <id>...              Print the file, then its Replaced by/Blockers/Blocking/Children/Linked/Replaces.
+                            Only a part, and the names of the rest (parts combine):
+    --brief                 How it stands: set fields, blockers, section sizes, last note
+    --section NAME          One section (repeatable)
+    --notes [N|all]         The last N notes [default: 3]
+    --fields a,b            Only these fields, one line per ticket
+  find <regex>              Tickets with a matching line, closed too, one row each. Filters as ls, --limit=N [20]
+  path <id>...              The ticket's file path
   start|close|reopen <id>   Set status to in_progress | closed | open
   status <id> <status>      Set status: open|in_progress|closed|punted|queued, or a custom name (p2).
                             queued: see queue; in_progress: worked on now
@@ -224,7 +231,11 @@ The filename is cosmetic: rename it (keep .md), or move it into any non-hidden s
                            --all: no section is cut
   check [-a X] [-T X]      List field values that the store's field types refuse. Changes nothing
   closed [--limit=N] [-a X] [-T X] List recently closed tickets (default 20, by mtime)
-  show <id>                Display ticket
+  show <id>...             Display tickets. Only a part: [--brief] [--section NAME]... [--notes [N|all]]
+                           or --fields a,b
+  find <regex> [--status=X] [-a X] [-T X] [--limit=N]
+                           Tickets with a line that matches (case ignored), closed ones too
+  path <id>...             Path of each ticket's file
   edit <id>                Open ticket in $EDITOR
   add-note <id> [text]     Append timestamped note (or pipe via stdin).
                            ${NOTE_KEEPS_SCOPE}

@@ -19,6 +19,8 @@ import { DepCommand } from "./commands/dep.js";
 import { EditCommand } from "./commands/edit.js";
 import { HELP_FULL_CLI_FLAG, HelpCommand } from "./commands/help.js";
 import { LinkCommand } from "./commands/link.js";
+import { FindCommand } from "./commands/find.js";
+import { PathCommand } from "./commands/path.js";
 import { LsCommand } from "./commands/ls.js";
 import { NextCommand } from "./commands/next.js";
 import { ProfileCommand } from "./commands/profile.js";
@@ -97,6 +99,12 @@ class Cli {
             case "ls":
             case "list":
                 return Cli.read(stores, args, (store, options) => LsCommand.render(store.loadAll(), options));
+            case "find":
+                return Cli.read(stores, args, (store, options) => FindCommand.render(store.loadAll(), options));
+            case "path":
+                // Not Cli.read: it takes ids rather than list filters.
+                process.stdout.write(PathCommand.render(stores.forReadCommand().loadAll(), args));
+                return ExitCode.SUCCESS;
             case "ready":
                 return Cli.read(stores, args, (store, options, rules) =>
                     ReadyCommand.render(store.loadAll(), options, rules.doneStatuses),
