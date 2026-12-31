@@ -45,6 +45,14 @@ Feature: Sync tickets through git
     And stderr should contain "ticket shared-001 is tagged 'agent-task' but has the unknown status 'waiting_on_deps'"
     And the remote ticket "shared-001" should contain "status: waiting_on_deps"
 
+  Scenario: sync sets back a stale git index entry and sends the commit
+    When Ann runs "ticket start shared-001"
+    And Ann runs "git commit -q -m start -- _tickets/shared-001.md"
+    And Ann runs "git reset -q HEAD~1 -- _tickets/shared-001.md"
+    And Ann runs "ticket sync"
+    Then the command should succeed
+    And the output should contain "1 commits sent"
+
   Scenario: sync with nothing to do says so
     When Ann runs "ticket sync"
     Then the output should be "Tickets are in sync"

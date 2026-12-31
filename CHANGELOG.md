@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- Two ticket changes at once no longer leave a stale git index entry (file equals the last commit, index holds an older one), which made every `ticket sync` fail with "nothing to commit" and push nothing. Commits and the sync's merge now take `<git dir>/ticket-index-write`, and `ticket sync` sets such an entry back.
+
 ### Changed
 - `auto-close-epics` (library: `autoCloseEpics`, `DepGraph.completedEpics`) also waits for an epic's descendants by `parent`, at any depth. An epic with children and no deps now closes when all descendants are done.
 - `create` (library: the default `newTicketId`) claims its counter id with `curl` instead of a node child process, so counter ids now need `curl` on PATH. Without it, `create` still succeeds with a random id and a warning that names curl. The request timeout is 8 s (was 3 s), so that a claim survives a dead first DNS server, also for `CounterTicketIdSource.nextAsync`. The claim follows no redirects and honors curl's proxy variables (e.g. `https_proxy`).

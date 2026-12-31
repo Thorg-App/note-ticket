@@ -11,7 +11,9 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
-import { Git } from "./git.js";
+import { FileSystemError } from "./file-system-error.js";
+import { Git, LOCK_RETRY_DEADLINE_MS } from "./git.js";
+import { IndexWriteLock } from "./index-write-lock.js";
 import { SyncGit } from "./sync-git.js";
 import { TICKET_CONFIG_RELATIVE_PATH } from "./ticket-config.js";
 import { CorruptTicketFileError } from "./ticket-file-error.js";
@@ -122,7 +124,7 @@ export class TicketSync {
             // Before the branch: a rebase detaches HEAD, and "check out a branch" would be the wrong advice.
             this.refuseUnfinishedOperation();
             const target = this.target();
-            const commit = this.commitChangedTickets();
+            const commit = this.writingIndex(() => this.commitChangedTickets());
             committed += commit.committed;
             this.fetch(target);
             const head = this.commitAt("HEAD");
@@ -137,9 +139,11 @@ export class TicketSync {
             const merged = this.merge(head, upstream, target);
             if (merged !== head) {
                 // `--no-overwrite-ignore`: by default git replaces a file that is in `.gitignore` without a word.
-                const advanced = this.git.runRetryingOnLock([
-                    "-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", merged,
-                ]);
+                const advanced = this.writingIndex(() =>
+                    this.git.runRetryingOnLock([
+                        "-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", merged,
+                    ]),
+                );
                 if (!advanced.ok) {
                     obstacle = [advanced.detail, ...commit.heldBack].join("; ");
                     continue;
@@ -206,8 +210,50 @@ export class TicketSync {
         }
     }
 
+    private writingIndex<T>(body: () => T): T {
+        const gitDir = this.git.line(["rev-parse", "--absolute-git-dir"]);
+        if (gitDir === undefined) {
+            throw new SyncFailure(`git cannot find the git dir of ${this.git.repoRoot}`, "Check that clone");
+        }
+        const lock = IndexWriteLock.of(gitDir);
+        if (!FileSystemError.guarding("write", lock.path, () => lock.lockWithin(LOCK_RETRY_DEADLINE_MS))) {
+            throw new SyncFailure(`another ticket command holds ${lock.path}`, "Remove that file if none runs, then run `ticket sync`");
+        }
+        try {
+            return body();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Sets the index back to HEAD for each ticket file that on disk equals HEAD but not the index: a
+     * leftover of two commits at once (see `IndexWriteLock`), which shows as changed with nothing to
+     * commit. No file is touched, and every other staged change stays.
+     */
+    private healStaleIndex(): void {
+        const staged = this.git.run([
+            "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=AMDT", "HEAD", "--", this.ticketsPath || ".",
+        ]);
+        const stale = TicketSync.nulSeparatedPaths(staged.stdout).filter((path) => this.isTicketPath(path) && this.isAsInHead(path));
+        if (stale.length > 0) {
+            // A failure shows below, as the files that stay changed.
+            this.git.runRetryingOnLock(["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul"], stale.join(NUL));
+        }
+    }
+
+    /** Whether the disk holds what HEAD holds at `path`, "no file" included. */
+    private isAsInHead(path: string): boolean {
+        const inHead = this.git.line(["rev-parse", "--verify", "--quiet", `HEAD:${path}`]);
+        if (!this.isOnDisk(path)) {
+            return inHead === undefined;
+        }
+        return inHead !== undefined && this.git.line(["hash-object", "--", path]) === inHead;
+    }
+
     /** Commits every changed ticket file that is sound; the others stay as they are, uncommitted. */
     private commitChangedTickets(): { readonly committed: number; readonly heldBack: readonly string[] } {
+        this.healStaleIndex();
         const heldBack: string[] = [];
         const sound = this.changedTicketFiles().filter(({ path }) => {
             const problem = this.problemOnDisk(path);
@@ -238,14 +284,15 @@ export class TicketSync {
         if (commit.ok) {
             return { committed: sound.length, heldBack };
         }
-        // A command with `commit_ticket_changes` may have committed the same files first.
+        // Someone's own `git` may have committed the same files first, or left the index stale.
+        this.healStaleIndex();
         const stillChanged = new Set(this.changedTicketFiles().map((file) => file.path));
         if (!sound.some((file) => stillChanged.has(file.path))) {
             return { committed: 0, heldBack };
         }
         throw new SyncFailure(
             `the changed tickets could not be committed in ${this.git.repoRoot}: ${commit.detail}`,
-            "Fix what git names, then run `ticket sync`",
+            `See it: git -C ${this.git.repoRoot} status. Fix what git names, then run \`ticket sync\``,
         );
     }
 
@@ -262,7 +309,9 @@ export class TicketSync {
                 untracked: entry.startsWith(UNTRACKED),
             }))
             .filter(({ path }) => this.isTicketPath(path));
-        return this.withoutNeverCommitted(changed);
+        // WHY by path: a file that is in HEAD and on disk but not in the index has two lines, `D ` and
+        // then `??`; the last one wins.
+        return this.withoutNeverCommitted([...new Map(changed.map((file) => [file.path, file])).values()]);
     }
 
     /**

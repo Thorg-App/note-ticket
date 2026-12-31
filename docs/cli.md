@@ -172,6 +172,9 @@ last sync is older than 2 minutes. A burst of changes becomes one push. The comm
   on stderr until a sync succeeds.
 - In the background git cannot ask for a password or passphrase, so it fails instead. Use an ssh agent
   or a git credential helper.
+- Two commands at once never leave a stale git index entry: each write of the index takes
+  `<git dir>/ticket-index-write`. A sync sets such an entry back to HEAD (only for a ticket file that equals HEAD on
+  disk, so no change is lost).
 - One sync at a time per checkout. Its lock and state are in `<git dir>/ticket-sync/`; a lock whose
   process is dead is taken over.
 

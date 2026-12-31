@@ -7,6 +7,9 @@ import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, relative, resolve } from "node:path";
 
 import { BlockingPause } from "./blocking-pause.js";
+import { FileSystemError } from "./file-system-error.js";
+import type { FileLock } from "./file-lock.js";
+import { IndexWriteLock } from "./index-write-lock.js";
 
 const GIT_BINARY = "git";
 const OUTPUT_ENCODING = "utf8";
@@ -222,8 +225,9 @@ export class Git {
     ): SingleFileCommitResult {
         const physicalPath = realpathSync(filePath);
         const environment = Git.environmentByDirectory();
-        const repoRoot = Git.output(["rev-parse", "--show-toplevel"], dirname(physicalPath), environment);
-        if (repoRoot === undefined) {
+        const location = Git.output(["rev-parse", "--show-toplevel", "--absolute-git-dir"], dirname(physicalPath), environment);
+        const [repoRoot, gitDir] = location?.split("\n") ?? [];
+        if (repoRoot === undefined || gitDir === undefined) {
             return { kind: "not-a-repo" };
         }
         const pathInRepo = relative(repoRoot, physicalPath);
@@ -237,15 +241,40 @@ export class Git {
             // A tracked file in an unborn branch fails this `diff` (no HEAD) and is committed.
             return { kind: "unchanged" };
         }
-        const committed = Git.committingMarked(
-            () => (isNew ? runRetrying(["add", "--intent-to-add", "--", pathInRepo]) : undefined),
-            () => runRetrying(["commit", "--quiet", "--only", "-m", message, "--", pathInRepo]),
-        );
+        const lock = IndexWriteLock.of(gitDir);
+        const refusal = Git.lockRefusal(lock, lockRetryMs);
+        if (refusal !== undefined) {
+            return { kind: "failed", detail: refusal };
+        }
+        let committed: GitRun;
+        try {
+            committed = Git.committingMarked(
+                () => (isNew ? runRetrying(["add", "--intent-to-add", "--", pathInRepo]) : undefined),
+                () => runRetrying(["commit", "--quiet", "--only", "-m", message, "--", pathInRepo]),
+            );
+        } finally {
+            lock.unlock();
+        }
         if (committed.ok) {
             return { kind: "committed" };
         }
         // A background ticket sync may have committed the file since the check above; then git has nothing to commit.
         return isTracked() && isCommitted() ? { kind: "unchanged" } : { kind: "failed", detail: committed.detail };
+    }
+
+    /** Takes `lock`; why that did not work, else `undefined`. */
+    private static lockRefusal(lock: FileLock, waitMs: number): string | undefined {
+        try {
+            return FileSystemError.guarding("write", lock.path, () => lock.lockWithin(waitMs))
+                ? undefined
+                : `another ticket command holds ${lock.path}; remove that file if none runs`;
+        } catch (error) {
+            // E.g. a read-only git dir: a failed commit to report, as when git itself refuses.
+            if (error instanceof FileSystemError) {
+                return error.message;
+            }
+            throw error;
+        }
     }
 
     /**

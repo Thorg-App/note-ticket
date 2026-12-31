@@ -34,6 +34,7 @@ User docs are split by surface: `README.md` is the landing page, `docs/cli.md` i
 - `custom-ticket-status.ts` — `CustomTicketStatus` (user-named status like `p2`) + `CustomTicketStatusParser` (the ONE validation rule). No behavior of its own: `DepGraph` treats only `open`/`in_progress` as active, and a custom status blocks unless `done_statuses` (or, same leader, `done_statuses_for_same_leader`) lists it
 - `clock.ts` — `Clock`/`SystemClock`/`FixedClock`: bash `_iso_date`'s `%Y-%m-%dT%H:%M:%SZ`, injected so written bytes are testable
 - `git.ts` — the only place git is invoked: repo root, `user.name` (probes answer `undefined`, never throw), `commitAncestry` (`promote`'s merge-base check), and `commitOnlyFile` (one file via `git commit --only`, every other index entry untouched)
+- `index-write-lock.ts` (a `file-lock.ts` `FileLock`) — every write of a git index takes it: two commits at once leave a stale entry
 - `tag-usage.ts` — `TagUsages`/`TagTopic`: tag counts, last use (by `created_iso`) and topic matching for `tags`
 - `slug.ts` — title → filename, collision suffixes
 - `text.ts` — `LINE_SEPARATOR`; import it rather than re-declaring `"\n"` in a seventh module

@@ -3,10 +3,10 @@
  * each other: `<git dir>/ticket-sync/`. Plain files and no git call, because every command reads them.
  */
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { hostname } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+import { FileLock } from "./file-lock.js";
 import { FileSystemError } from "./file-system-error.js";
 
 /** After this long without a sync, any command starts one, to bring in what others changed. */
@@ -33,18 +33,16 @@ export interface SyncState {
 
 const NEVER_SYNCED: SyncState = { lastAttemptMs: 0 };
 
-interface LockHolder {
-    readonly pid: number;
-    readonly host: string;
-}
-
 export class SyncWorkspace {
     readonly lockPath: string;
     private readonly requestPath: string;
     private readonly statePath: string;
 
+    private readonly lock: FileLock;
+
     private constructor(readonly directory: string) {
         this.lockPath = join(directory, "lock");
+        this.lock = new FileLock(this.lockPath, LOCK_EXPIRY_MS);
         this.requestPath = join(directory, "requested");
         this.statePath = join(directory, "state.json");
     }
@@ -119,67 +117,21 @@ export class SyncWorkspace {
      * same instant do no harm: git's own locks keep their steps apart, and the slower one starts over.
      */
     tryLock(): boolean {
-        return this.writing(this.lockPath, () => {
-            if (!this.isLocked()) {
-                rmSync(this.lockPath, { force: true });
-            }
-            try {
-                const holder: LockHolder = { pid: process.pid, host: hostname() };
-                writeFileSync(this.lockPath, JSON.stringify(holder), { flag: "wx" });
-                return true;
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-                    return false;
-                }
-                throw error;
-            }
-        });
+        return this.writing(this.lockPath, () => this.lock.tryLock());
     }
 
     /** Shows other processes that the holder of the lock is alive. */
     touchLock(): void {
-        const now = new Date();
-        try {
-            utimesSync(this.lockPath, now, now);
-        } catch {
-            // The lock was taken over; the sync goes on, see `tryLock`.
-        }
+        this.lock.touch();
     }
 
     unlock(): void {
-        const holder = this.lockHolder();
-        if (holder?.pid === process.pid && holder.host === hostname()) {
-            rmSync(this.lockPath, { force: true });
-        }
+        this.lock.unlock();
     }
 
     /** Whether a living sync holds the lock. */
     isLocked(): boolean {
-        const touchedMs = SyncWorkspace.modifiedMs(this.lockPath);
-        if (touchedMs === undefined || Math.abs(Date.now() - touchedMs) > LOCK_EXPIRY_MS) {
-            return false;
-        }
-        const holder = this.lockHolder();
-        // A process id says nothing about another machine or container; there only the age counts.
-        // No holder: the file is being written right now.
-        return holder === undefined || holder.host !== hostname() || SyncWorkspace.isAlive(holder.pid);
-    }
-
-    private lockHolder(): LockHolder | undefined {
-        const holder = SyncWorkspace.json(this.lockPath) as Partial<LockHolder> | undefined;
-        return typeof holder?.pid === "number" && typeof holder.host === "string"
-            ? { pid: holder.pid, host: holder.host }
-            : undefined;
-    }
-
-    private static isAlive(pid: number): boolean {
-        try {
-            process.kill(pid, 0);
-            return true;
-        } catch (error) {
-            // EPERM: it exists and belongs to another user.
-            return (error as NodeJS.ErrnoException).code === "EPERM";
-        }
+        return FileSystemError.guarding("read", this.lockPath, () => this.lock.isLocked());
     }
 
     private writing<T>(path: string, body: () => T): T {
